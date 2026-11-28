@@ -7,7 +7,7 @@
 ```bash
 keytool -genkeypair -v -keystore pocketphoto-release.jks -alias pocketphoto \
   -keyalg RSA -keysize 2048 -validity 10000
-base64 < pocketphoto-release.jks | tr -d '\n'
+base64 -i pocketphoto-release.jks | tr -d '\n' | pbcopy
 ```
 
 생성 중 keytool이 암호와 인증서 정보를 직접 입력받게 한다. 암호를 명령행 인자로 넣지 않는다. keystore 원본은 오프라인 암호화 백업에 보관한다. GitHub 저장소 `Settings → Secrets and variables → Actions`에 다음 네 개의 **repository secrets**를 등록한다.
@@ -16,6 +16,14 @@ base64 < pocketphoto-release.jks | tr -d '\n'
 - `RELEASE_KEYSTORE_PASSWORD`: keystore 암호
 - `RELEASE_KEY_ALIAS`: 위에서 정한 alias
 - `RELEASE_KEY_PASSWORD`: alias의 개인 키 암호
+
+서명 인증서를 release 간 고정하기 위해 GitHub Actions **repository variable** `RELEASE_CERT_SHA256`도 등록한다. 아래 명령에서 keytool이 암호를 물으면 화면에 보이지 않게 입력한다. `SHA256:` 뒤의 64자리 값을 복사해 콜론 없이 variable에 넣는다. 이 fingerprint는 공개 인증서 정보이며 Secret이 아니다.
+
+```bash
+keytool -list -v -keystore pocketphoto-release.jks -alias pocketphoto
+```
+
+Release workflow는 이 고정 fingerprint와 실제 서명 결과를 비교한다. 인증서가 다르거나 variable이 없으면 APK Release 게시를 중단한다. `v0.1.0-alpha.1`은 아래 Debug 인증서로 서명된 이전 배포판이므로 최초 고정 서명 Release와의 fingerprint 불일치는 예상된 마이그레이션이다.
 
 CI는 키 파일을 runner 임시 디렉터리에 권한 제한으로 복원하고, `assembleRelease`에만 사용한다. 누락된 값이 있으면 배포가 실패하며 debug 키나 임시 키로 대체하지 않는다. 비밀번호와 keystore 내용을 로그에 출력하지 않는다.
 

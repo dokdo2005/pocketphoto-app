@@ -23,4 +23,4 @@
 - Run은 main push라 Release job은 skip됐다. APK는 Actions artifact로 보존되지 않았으며, Release APK 다운로드 경로는 아직 없다. 로컬 APK는 `app/build/outputs/apk/debug/app-debug.apk`에 있다.
 - workflow에는 이메일 전송 및 임의 보고서 artifact 정책이 없다.
 
-`v0.2.0-alpha.1` Release는 고정 서명 secrets 등록 후 tag를 만들어 배포할 수 있다. Secrets 등록 여부는 도구에서 확인할 수 없으므로 아직 tag를 만들지 않았다. 현재 조건으로 tag를 만들지 않았다. Release에는 signed APK verification report, APK SHA, certificate SHA-256, 변경 및 하드웨어 미검증 범위를 포함할 예정이다.
+`v0.2.0-alpha.1` Release는 네 개의 고정 서명 secrets와 `RELEASE_CERT_SHA256` repository variable을 등록한 뒤 tag를 만들어 배포할 수 있다. 등록 여부는 도구에서 확인할 수 없으므로 아직 tag를 만들지 않았다. Release workflow는 manifest/version/tag를 비교하고 debuggable APK, 기존 Release 덮어쓰기, pin과 다른 인증서를 거부한다. Release에는 서명된 APK, verification report, APK SHA 및 certificate SHA-256, 변경과 하드웨어 미검증 범위를 포함한다. 별도 Actions Artifact 업로드는 없다.

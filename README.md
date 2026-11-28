@@ -29,7 +29,7 @@ Debug APK: `app/build/outputs/apk/debug/app-debug.apk`.
 
 ## Release
 
-`v*` 태그를 push하면 검증 workflow가 실행된다. 배포 job은 저장소 Actions secrets에 등록된 지속 서명 키만 사용하며, 키가 없으면 배포를 실패 처리한다. Debug APK는 개발용이며 Release APK의 업데이트 키로 사용하지 않는다. 키 등록 절차는 [서명 가이드](docs/signing-guide.md)를 참고한다. 이메일 알림이나 보고서 전송은 workflow에 포함하지 않는다.
+`v*` 태그를 push하면 검증 workflow가 실행된다. 배포 job은 Actions secrets의 지속 서명 키와 repository variable `RELEASE_CERT_SHA256` 지문이 일치해야 진행한다. Debug APK는 개발용이며 Release APK의 업데이트 키로 사용하지 않는다. 설정 절차는 [서명 가이드](docs/signing-guide.md)를 참고한다. 이메일 알림이나 별도 Actions Artifact 업로드는 workflow에 포함하지 않는다.
 
 ## APK 분석 재현
 
