@@ -1,0 +1,220 @@
+package io.github.dokdo2005.pocketphoto.bluetooth
+
+import android.Manifest
+import android.bluetooth.BluetoothAdapter
+import android.bluetooth.BluetoothDevice
+import android.bluetooth.BluetoothSocket
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.content.pm.PackageManager
+import android.os.Build
+import io.github.dokdo2005.pocketphoto.protocol.ByteConnection
+import java.io.IOException
+import java.util.UUID
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.coroutines.resumeWithException
+import kotlinx.coroutines.suspendCancellableCoroutine
+
+enum class RfcommService(val uuid: UUID, val label: String) {
+    OPP(UUID.fromString("00001105-0000-1000-8000-00805f9b34fb"), "OPP"),
+    SPP(UUID.fromString("00001101-0000-1000-8000-00805f9b34fb"), "SPP"),
+}
+
+data class PairedPrinter(
+    val name: String,
+    val device: BluetoothDevice,
+    val isPd221Candidate: Boolean,
+)
+
+data class SdpResult(val uuids: List<String>, val isStaleOrTimedOut: Boolean = false)
+
+class BluetoothDiagnosticException(
+    val kind: Kind,
+    message: String,
+    cause: Throwable? = null,
+    val rawBytes: ByteArray? = null,
+) : IOException(message, cause) {
+    enum class Kind { UNSUPPORTED, DISABLED, PERMISSION, NOT_PAIRED, CONNECT_TIMEOUT, READ_TIMEOUT, SDP_TIMEOUT, IO, PROTOCOL, CANCELLED }
+}
+
+class AndroidBluetoothDiagnostics(context: Context) : io.github.dokdo2005.pocketphoto.protocol.RfcommTransport {
+    private val appContext = context.applicationContext
+    private val adapter: BluetoothAdapter? = BluetoothAdapter.getDefaultAdapter()
+
+    fun isSupported(): Boolean = adapter != null
+
+    fun isEnabled(): Boolean {
+        checkConnectPermission()
+        return adapter?.isEnabled ?: false
+    }
+
+    fun pairedDevices(): List<PairedPrinter> {
+        checkConnectPermission()
+        val bt = adapter ?: throw BluetoothDiagnosticException(BluetoothDiagnosticException.Kind.UNSUPPORTED, "Bluetooth is not supported")
+        if (!bt.isEnabled) throw BluetoothDiagnosticException(BluetoothDiagnosticException.Kind.DISABLED, "Bluetooth is disabled")
+        return bt.bondedDevices.orEmpty().map { device ->
+            val safeName = runCatching { device.name }.getOrNull().orEmpty().ifBlank { "Unnamed device" }
+            PairedPrinter(safeName, device, safeName.contains("PD221", ignoreCase = true))
+        }.sortedWith(compareByDescending<PairedPrinter> { it.isPd221Candidate }.thenBy { it.name.lowercase() })
+    }
+
+    suspend fun querySdp(printer: PairedPrinter, timeoutMs: Long = 12_000): SdpResult {
+        checkConnectPermission()
+        ensureEnabled()
+        return suspendCancellableCoroutine { continuation ->
+            val completed = AtomicBoolean(false)
+            var receiverRegistered = false
+            val receiver = object : BroadcastReceiver() {
+                override fun onReceive(context: Context?, intent: Intent?) {
+                    val foundDevice = intent?.parcelableBluetoothDevice(BluetoothDevice.EXTRA_DEVICE)
+                    if (foundDevice?.address != printer.device.address || !completed.compareAndSet(false, true)) return
+                    val uuids = foundDevice.parcelableUuidArray(BluetoothDevice.EXTRA_UUID).map { it.toString() }
+                    runCatching { appContext.unregisterReceiver(this) }
+                    if (continuation.isActive) continuation.resumeWith(Result.success(SdpResult(uuids)))
+                }
+            }
+            try {
+                val filter = IntentFilter(BluetoothDevice.ACTION_UUID)
+                if (Build.VERSION.SDK_INT >= 33) {
+                    appContext.registerReceiver(receiver, filter, Context.RECEIVER_EXPORTED)
+                } else {
+                    @Suppress("DEPRECATION")
+                    appContext.registerReceiver(receiver, filter)
+                }
+                receiverRegistered = true
+                continuation.invokeOnCancellation {
+                    completed.set(true)
+                    if (receiverRegistered) runCatching { appContext.unregisterReceiver(receiver) }
+                }
+                val started = printer.device.fetchUuidsWithSdp()
+                if (!started && completed.compareAndSet(false, true)) {
+                    appContext.unregisterReceiver(receiver)
+                    continuation.resumeWithException(BluetoothDiagnosticException(BluetoothDiagnosticException.Kind.IO, "Android could not start SDP discovery"))
+                }
+                sdpTimer.schedule({
+                    if (completed.compareAndSet(false, true)) {
+                        if (receiverRegistered) runCatching { appContext.unregisterReceiver(receiver) }
+                        val cached = runCatching { printer.device.uuids?.map { it.toString() }.orEmpty() }.getOrDefault(emptyList())
+                        if (continuation.isActive) continuation.resumeWith(Result.success(SdpResult(cached, isStaleOrTimedOut = true)))
+                    }
+                }, timeoutMs, TimeUnit.MILLISECONDS)
+            } catch (security: SecurityException) {
+                if (receiverRegistered) runCatching { appContext.unregisterReceiver(receiver) }
+                if (completed.compareAndSet(false, true)) continuation.resumeWithException(permissionError(security))
+            } catch (failure: Exception) {
+                if (receiverRegistered) runCatching { appContext.unregisterReceiver(receiver) }
+                if (completed.compareAndSet(false, true)) continuation.resumeWithException(BluetoothDiagnosticException(BluetoothDiagnosticException.Kind.IO, "SDP discovery failed", failure))
+            }
+        }
+    }
+
+    suspend fun connect(printer: PairedPrinter, service: RfcommService, timeoutMs: Long = 12_000): BluetoothSocketConnection {
+        checkConnectPermission()
+        ensureEnabled()
+        val socket = try {
+            printer.device.createRfcommSocketToServiceRecord(service.uuid)
+        } catch (security: SecurityException) {
+            throw permissionError(security)
+        } catch (failure: Exception) {
+            throw BluetoothDiagnosticException(BluetoothDiagnosticException.Kind.IO, "${service.label} socket creation failed", failure)
+        }
+        return suspendCancellableCoroutine { continuation ->
+            val completed = AtomicBoolean(false)
+            val timeout = connectTimer.schedule({
+                if (completed.compareAndSet(false, true)) {
+                    runCatching { socket.close() }
+                    if (continuation.isActive) continuation.resumeWithException(
+                        BluetoothDiagnosticException(BluetoothDiagnosticException.Kind.CONNECT_TIMEOUT, "${service.label} connect timed out"),
+                    )
+                }
+            }, timeoutMs, TimeUnit.MILLISECONDS)
+            continuation.invokeOnCancellation {
+                completed.set(true)
+                timeout.cancel(false)
+                runCatching { socket.close() }
+            }
+            connectExecutor.execute {
+                try {
+                    socket.connect()
+                    timeout.cancel(false)
+                    if (completed.compareAndSet(false, true)) {
+                        if (continuation.isActive) continuation.resumeWith(Result.success(BluetoothSocketConnection(socket)))
+                        else runCatching { socket.close() }
+                    } else {
+                        runCatching { socket.close() }
+                    }
+                } catch (security: SecurityException) {
+                    timeout.cancel(false)
+                    runCatching { socket.close() }
+                    if (completed.compareAndSet(false, true) && continuation.isActive) continuation.resumeWithException(permissionError(security))
+                } catch (failure: Exception) {
+                    timeout.cancel(false)
+                    runCatching { socket.close() }
+                    if (completed.compareAndSet(false, true) && continuation.isActive) {
+                        continuation.resumeWithException(BluetoothDiagnosticException(BluetoothDiagnosticException.Kind.IO, "${service.label} RFCOMM connection failed", failure))
+                    }
+                }
+            }
+        }
+    }
+
+    override suspend fun open(peerId: String, serviceUuid: String, connectTimeoutMs: Long): BluetoothSocketConnection {
+        checkConnectPermission()
+        val bt = adapter ?: throw BluetoothDiagnosticException(BluetoothDiagnosticException.Kind.UNSUPPORTED, "Bluetooth is not supported")
+        if (!bt.isEnabled) throw BluetoothDiagnosticException(BluetoothDiagnosticException.Kind.DISABLED, "Bluetooth is disabled")
+        val device = try {
+            bt.bondedDevices.firstOrNull { it.address == peerId }
+        } catch (security: SecurityException) {
+            throw permissionError(security)
+        } ?: throw BluetoothDiagnosticException(BluetoothDiagnosticException.Kind.NOT_PAIRED, "Selected device is no longer paired")
+        val service = RfcommService.entries.firstOrNull { it.uuid.toString().equals(serviceUuid, ignoreCase = true) }
+            ?: throw BluetoothDiagnosticException(BluetoothDiagnosticException.Kind.IO, "Unsupported diagnostic UUID")
+        return connect(PairedPrinter(device.name.orEmpty(), device, device.name.orEmpty().contains("PD221", true)), service, connectTimeoutMs)
+    }
+
+    private fun ensureEnabled() {
+        val bt = adapter ?: throw BluetoothDiagnosticException(BluetoothDiagnosticException.Kind.UNSUPPORTED, "Bluetooth is not supported")
+        if (!bt.isEnabled) throw BluetoothDiagnosticException(BluetoothDiagnosticException.Kind.DISABLED, "Bluetooth is disabled")
+    }
+
+    private fun checkConnectPermission() {
+        if (Build.VERSION.SDK_INT >= 31 && appContext.checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED) {
+            throw BluetoothDiagnosticException(BluetoothDiagnosticException.Kind.PERMISSION, "Nearby devices permission is required")
+        }
+    }
+
+    private fun permissionError(cause: Throwable) = BluetoothDiagnosticException(
+        BluetoothDiagnosticException.Kind.PERMISSION,
+        "Bluetooth permission was denied or revoked",
+        cause,
+    )
+
+    companion object {
+        private val connectExecutor = Executors.newCachedThreadPool { runnable -> Thread(runnable, "pocketphoto-rfcomm-connect").apply { isDaemon = true } }
+        private val connectTimer = Executors.newSingleThreadScheduledExecutor { runnable -> Thread(runnable, "pocketphoto-rfcomm-timeout").apply { isDaemon = true } }
+        private val sdpTimer = Executors.newSingleThreadScheduledExecutor { runnable -> Thread(runnable, "pocketphoto-sdp-timeout").apply { isDaemon = true } }
+    }
+}
+
+class BluetoothSocketConnection(internal val socket: BluetoothSocket) : ByteConnection {
+    override val isConnected: Boolean get() = socket.isConnected
+    override val input get() = socket.inputStream
+    override val output get() = socket.outputStream
+    override fun setReadTimeoutMillis(timeoutMs: Int) { socket.soTimeout = timeoutMs }
+    override fun close() = socket.close()
+}
+
+private fun Intent.parcelableBluetoothDevice(name: String): BluetoothDevice? =
+    if (Build.VERSION.SDK_INT >= 33) getParcelableExtra(name, BluetoothDevice::class.java)
+    else @Suppress("DEPRECATION") (getParcelableExtra(name) as? BluetoothDevice)
+
+@Suppress("DEPRECATION")
+private fun Intent.parcelableUuidArray(name: String): Array<android.os.ParcelUuid> =
+    if (Build.VERSION.SDK_INT >= 33) getParcelableArrayExtra(name, android.os.ParcelUuid::class.java).orEmpty()
+    else (getParcelableArrayExtra(name)?.filterIsInstance<android.os.ParcelUuid>()?.toTypedArray()).orEmpty()
+
+private fun Array<android.os.ParcelUuid>?.orEmpty(): Array<android.os.ParcelUuid> = this ?: emptyArray()

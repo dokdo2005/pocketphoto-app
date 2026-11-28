@@ -22,3 +22,7 @@ research/protocol/captures/raw/
 research/protocol/captures/**/*.btsnoop*
 research/protocol/captures/**/*.zip
 research/protocol/captures/**/*.pcap*
+
+# Android/Gradle generated output
+**/build/
+.kotlin/

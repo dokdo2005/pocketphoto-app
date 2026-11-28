@@ -1,0 +1,91 @@
+package io.github.dokdo2005.pocketphoto
+
+import android.os.Build
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.UUID
+
+object DiagnosticExporter {
+    private fun now() = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSSXXX", Locale.US).format(Date())
+    fun suggestedBaseName() = SimpleDateFormat("'pd221-diagnostic-'yyyyMMdd-HHmmss", Locale.US).format(Date())
+
+    fun toJson(state: DiagnosticUiState, logs: List<DiagnosticLog>): String {
+        val info = state.deviceInfo?.let {
+            """{"statusCode":${it.statusCode},"statusDescription":${q(it.statusLabel)},"printCount":${it.printCount},"printMode":${it.printMode},"batteryRaw":${it.batteryRaw},"firmwareVersion":${q(it.firmwareVersion)},"tmdVersion":${q(it.tmdVersion)},"micomVersion":${q(it.micomVersion)},"sppMaxPayload":${it.sppMaxPayload},"mac":"**:**:**:**:**:**","responseLength":32,"validationLevel":${q(it.validationLevel.name)}}"""
+        } ?: "null"
+        val sequence = state.sequentialResult?.let {
+            """{"oppConnected":${it.oppConnected},"sppConnected":${it.sppConnected},"sppFailure":${it.sppFailure?.let(::q) ?: "null"}}"""
+        } ?: "null"
+        val obex = state.obexResult?.let {
+            """{"connectResponseCode":${it.connectResponseCode},"disconnectResponseCode":${it.disconnectResponseCode},"remoteMaxPacketSize":${it.remoteMaxPacketSize},"negotiatedMaxPacketSize":${it.negotiatedMaxPacketSize},"connectionId":${it.connectionId ?: "null"},"validationLevel":${q(it.validationLevel.name)}}"""
+        } ?: "null"
+        val eventLines = logs.joinToString(",\n") { log ->
+            """{"time":${q(log.time)},"level":${q(log.level.name)},"stage":${q(log.stage)},"channel":${q(log.channel)},"event":${q(log.event)},"txHex":${log.txHex?.let(::q) ?: "null"},"rxHex":${log.rxHex?.let(::q) ?: "null"},"durationMs":${log.durationMs ?: "null"},"error":${log.error?.let(::q) ?: "null"},"validation":${q(log.validation)}}"""
+        }
+        return """{
+  "diagnosticId":${q(UUID.randomUUID().toString())},
+  "exportedAt":${q(now())},
+  "appVersion":"0.1.0-alpha.1 (1)",
+  "androidVersion":${q(Build.VERSION.RELEASE ?: "unknown")},
+  "sdkInt":${Build.VERSION.SDK_INT},
+  "deviceModelCandidate":${q(if (state.selectedPrinter?.isPd221Candidate == true) "PD221 candidate (name match)" else "unknown")},
+  "validationLevel":"STATIC_VERIFIED unless a test result says otherwise",
+  "sdpServiceUuids":${state.sdpUuids?.let { it.joinToString(prefix = "[", postfix = "]", transform = ::q) } ?: "null"},
+  "sdpNote":${state.sdpNote?.let(::q) ?: "null"},
+  "bluetoothEnabled":${state.bluetoothEnabled ?: "null"},
+  "oppConnected":${state.oppConnected ?: "null"},
+  "sppConnected":${state.sppConnected ?: "null"},
+  "sequentialConnection":$sequence,
+  "obex":$obex,
+  "sppDeviceInfo":$info,
+  "logs":[
+    $eventLines
+  ]
+}"""
+    }
+
+    fun toText(state: DiagnosticUiState, logs: List<DiagnosticLog>): String = buildString {
+        appendLine("# Pocket Photo PD221 Diagnostic")
+        appendLine("Diagnostic ID: ${UUID.randomUUID()}")
+        appendLine("Exported: ${now()}")
+        appendLine("App: 0.1.0-alpha.1 (1)")
+        appendLine("Android: ${Build.VERSION.RELEASE ?: "unknown"} (SDK ${Build.VERSION.SDK_INT})")
+        appendLine("Model: ${if (state.selectedPrinter?.isPd221Candidate == true) "PD221 candidate (name match only)" else "unknown"}")
+        appendLine("Bluetooth enabled: ${state.bluetoothEnabled ?: "unknown"}")
+        appendLine("SDP note: ${state.sdpNote ?: "not run"}")
+        appendLine("SDP UUIDs: ${state.sdpUuids?.joinToString() ?: "not available"}")
+        appendLine("OPP RFCOMM: ${state.oppConnected ?: "not run"}")
+        appendLine("SPP RFCOMM: ${state.sppConnected ?: "not run"}")
+        appendLine("OPP then SPP: ${state.sequentialResult ?: "not run"}")
+        appendLine("OBEX: ${state.obexResult ?: "not run"}")
+        state.deviceInfo?.let {
+            appendLine("SPP response bytes: 32 (complete)")
+            appendLine("Status code: ${it.statusCode} — ${it.statusLabel}")
+            appendLine("Battery raw value: ${it.batteryRaw} (unit unknown; not a percentage)")
+            appendLine("Firmware version: ${it.firmwareVersion}")
+            appendLine("Print count: ${it.printCount}")
+            appendLine("SPP max payload: ${it.sppMaxPayload}")
+            appendLine("MAC: **:**:**:**:**:**")
+            appendLine("Validation: ${it.validationLevel}")
+        }
+        appendLine()
+        appendLine("## Events")
+        logs.forEach { appendLine("${it.time} [${it.level}] ${it.stage} / ${it.channel}: ${it.event}; tx=${it.txHex ?: "-"}; rx=${it.rxHex ?: "-"}; durationMs=${it.durationMs ?: "-"}; error=${it.error ?: "-"}; validation=${it.validation}") }
+    }
+
+    private fun q(value: String): String = buildString {
+        append('"')
+        value.forEach { char ->
+            when (char) {
+                '\\' -> append("\\\\")
+                '"' -> append("\\\"")
+                '\n' -> append("\\n")
+                '\r' -> append("\\r")
+                '\t' -> append("\\t")
+                else -> if (char.code < 0x20) append("\\u%04x".format(char.code)) else append(char)
+            }
+        }
+        append('"')
+    }
+}

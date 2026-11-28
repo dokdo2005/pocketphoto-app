@@ -1,6 +1,6 @@
-# LG Pocket Photo 현대화 연구
+# LG Pocket Photo 현대화 프로젝트
 
-2019년 이후 업데이트가 중단된 LG Pocket Photo Android 앱을 최신 Android 환경으로 이식하기 위한 정적 분석 저장소다. 현재는 Phase 1만 완료했으며 포팅 구현은 포함하지 않는다.
+LG Pocket Photo PD221을 우선 지원하기 위한 Android 진단 앱 및 프로토콜 분석 프로젝트다. 원본 LG 앱과 별도 applicationId를 사용한다. Phase 3 앱은 인쇄 명령을 보내지 않고 Bluetooth/SDP/OBEX 세션 및 승인된 SPP device-info query만 진단한다.
 
 ## 주요 결과
 
@@ -8,9 +8,26 @@
 - 패키지: `com.lge.media.lgpocketphoto`, 버전 `3.2.5-release` (`381`)
 - SDK: min 16 / target 26
 - 인쇄 통신: Bluetooth Classic RFCOMM, OPP/OBEX(`0x1105`) + SPP(`0x1101`)
+- 진단 앱: `app/`
+- 프로토콜 계층: `core/protocol/`
+- Bluetooth 계층: `core/bluetooth/`
 - 분석 요약: `research/reports/SUMMARY.md`
+- Phase 2/3 보고서: `research/reports/phase2/`, `research/reports/phase3/`
 
-## 재현
+## 빌드 및 테스트
+
+JDK 17 및 Android SDK 36이 필요하다.
+
+```bash
+./gradlew clean testDebugUnitTest lintDebug assembleDebug
+python3 -m unittest discover -s research/protocol/tools/tests -v
+```
+
+Debug APK: `app/build/outputs/apk/debug/app-debug.apk`.
+
+앱 진단은 사용자가 Android 스마트폰에서 수행한다. Bluetooth 연결 또는 OBEX 세션 성공은 인쇄 성공을 뜻하지 않는다. 이번 버전은 실제 인쇄를 구현하지 않는다.
+
+## APK 분석 재현
 
 JDK, Android SDK Build Tools 36, JADX, APKTool이 필요하다.
 
@@ -24,4 +41,4 @@ JADX가 6개 오류를 보고한다. 주요 인쇄 메서드인 `BluetoothOppObe
 
 ## 문서
 
-`research/reports/00-environment.md`부터 `09-risk-register.md`까지 세부 보고서가 있고, `SUMMARY.md`가 결론과 다음 단계를 요약한다.
+`research/reports/00-environment.md`부터 `09-risk-register.md`까지 Phase 1 보고서가 있고, `research/reports/phase2/`와 `phase3/`에 다음 단계 기록을 둔다.

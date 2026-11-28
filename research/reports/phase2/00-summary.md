@@ -16,7 +16,7 @@ APK 정적 분석을 프로토콜 명세와 출처 등급이 있는 fixture로 �
 
 ## 검증 및 제한
 
-분석 도구는 Python 표준 라이브러리만 사용한다. `python3 -m unittest discover -s research/protocol/tools/tests -v` 실행 결과 8개 테스트가 모두 통과했다. 환경 확인 중 `adb` 구동이 관리형 샌드박스의 로컬 소켓 권한 거부로 실패했다. 따라서 전화기/프린터 연결, HCI snoop, 실제 인쇄, 모델별 호환성은 이번에 검증되지 않았다.
+분석 도구는 Python 표준 라이브러리만 사용한다. `python3 -m unittest discover -s research/protocol/tools/tests -v` Phase 3 구현 뒤 재실행 결과 9개 테스트가 모두 통과했다 (2026-11-28). 환경 확인 중 `adb` 구동이 관리형 샌드박스의 로컬 소켓 권한 거부로 실패했다. 따라서 전화기/프린터 연결, HCI snoop, 실제 인쇄, 모델별 호환성은 이번에 검증되지 않았다.
 
 Phase 2B의 실기기 검증은 모델/펌웨어별 장치가 제공되면 이어야 한다. MVP는 이미지 크기/형식 검사, 한 장 인쇄, 진행/오류 보고, 장치 연결 안내까지로 제한하고 펌웨어 업데이트는 제외한다.
 
