@@ -59,11 +59,7 @@ object SppDeviceInfoProtocol {
         )
     }
 
-    fun maskMac(response: ByteArray): ByteArray {
-        val copy = response.copyOf()
-        if (copy.size >= 20) for (index in 14..19) copy[index] = 0
-        return copy
-    }
+    fun maskMac(response: ByteArray): ByteArray = DiagnosticPrivacy.maskSppMac(response)
 
     fun statusDescription(code: Int): String = when (code) {
         0 -> "No error reported (APK mapping)"

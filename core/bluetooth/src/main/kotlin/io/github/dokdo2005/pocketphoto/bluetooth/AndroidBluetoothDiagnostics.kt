@@ -11,6 +11,7 @@ import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.os.Build
 import io.github.dokdo2005.pocketphoto.protocol.ByteConnection
+import io.github.dokdo2005.pocketphoto.protocol.TimeoutInputStream
 import java.io.IOException
 import java.util.UUID
 import java.util.concurrent.Executors
@@ -72,7 +73,7 @@ class AndroidBluetoothDiagnostics(context: Context) : io.github.dokdo2005.pocket
                 override fun onReceive(context: Context?, intent: Intent?) {
                     val foundDevice = intent?.parcelableBluetoothDevice(BluetoothDevice.EXTRA_DEVICE)
                     if (foundDevice?.address != printer.device.address || !completed.compareAndSet(false, true)) return
-                    val uuids = foundDevice.parcelableUuidArray(BluetoothDevice.EXTRA_UUID).map { it.toString() }
+                    val uuids = intent.parcelableUuidArray(BluetoothDevice.EXTRA_UUID).map { it.toString() }
                     runCatching { appContext.unregisterReceiver(this) }
                     if (continuation.isActive) continuation.resumeWith(Result.success(SdpResult(uuids)))
                 }
@@ -202,9 +203,10 @@ class AndroidBluetoothDiagnostics(context: Context) : io.github.dokdo2005.pocket
 
 class BluetoothSocketConnection(internal val socket: BluetoothSocket) : ByteConnection {
     override val isConnected: Boolean get() = socket.isConnected
-    override val input get() = socket.inputStream
+    private val timeoutInput by lazy { TimeoutInputStream(socket.inputStream) { socket.close() } }
+    override val input get() = timeoutInput
     override val output get() = socket.outputStream
-    override fun setReadTimeoutMillis(timeoutMs: Int) { socket.soTimeout = timeoutMs }
+    override fun setReadTimeoutMillis(timeoutMs: Int) { timeoutInput.timeoutMillis = timeoutMs }
     override fun close() = socket.close()
 }
 

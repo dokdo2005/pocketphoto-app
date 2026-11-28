@@ -6,16 +6,20 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.lifecycle.ViewModelProvider
+import java.io.IOException
 
 class MainActivity : ComponentActivity() {
     private lateinit var viewModel: DiagnosticViewModel
     private var exportJsonPending = true
 
     private val permissionLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        permissionPreferences().edit().putBoolean(KEY_PERMISSION_REQUESTED, true).apply()
         viewModel.setPermissionState(granted)
     }
     private val enableBluetoothLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
@@ -34,8 +38,17 @@ class MainActivity : ComponentActivity() {
                 io.github.dokdo2005.pocketphoto.ui.DiagnosticScreen(
                     viewModel = viewModel,
                     onRequestPermission = {
-                        if (Build.VERSION.SDK_INT >= 31) permissionLauncher.launch(Manifest.permission.BLUETOOTH_CONNECT)
-                        else viewModel.setPermissionState(true)
+                        if (Build.VERSION.SDK_INT < 31) {
+                            viewModel.setPermissionState(true)
+                        } else {
+                            val requestedBefore = permissionPreferences().getBoolean(KEY_PERMISSION_REQUESTED, false)
+                            if (requestedBefore && !shouldShowRequestPermissionRationale(Manifest.permission.BLUETOOTH_CONNECT)) {
+                                startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
+                            } else {
+                                permissionPreferences().edit().putBoolean(KEY_PERMISSION_REQUESTED, true).apply()
+                                permissionLauncher.launch(Manifest.permission.BLUETOOTH_CONNECT)
+                            }
+                        }
                     },
                     onEnableBluetooth = { enableBluetoothLauncher.launch(Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE)) },
                     onExportJson = { exportJsonPending = true; createDocumentLauncher.launch(DiagnosticExporter.suggestedBaseName() + ".json") },
@@ -50,11 +63,29 @@ class MainActivity : ComponentActivity() {
         super.onStop()
     }
 
+    override fun onResume() {
+        super.onResume()
+        if (::viewModel.isInitialized) viewModel.setPermissionState(hasConnectPermission())
+    }
+
     private fun hasConnectPermission(): Boolean = Build.VERSION.SDK_INT < 31 ||
         checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) == android.content.pm.PackageManager.PERMISSION_GRANTED
 
     private fun writeExport(uri: Uri) {
-        val content = if (exportJsonPending) viewModel.exportJson() else viewModel.exportText()
-        contentResolver.openOutputStream(uri, "wt")?.use { it.write(content.toByteArray(Charsets.UTF_8)) }
+        try {
+            val content = if (exportJsonPending) viewModel.exportJson() else viewModel.exportText()
+            val output = contentResolver.openOutputStream(uri, "wt") ?: throw IOException("Unable to open selected file")
+            output.use { it.write(content.toByteArray(Charsets.UTF_8)) }
+            Toast.makeText(this, "Diagnostic report saved", Toast.LENGTH_SHORT).show()
+        } catch (_: Exception) {
+            Toast.makeText(this, "Could not save diagnostic report", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun permissionPreferences() = getSharedPreferences(PREFERENCES, MODE_PRIVATE)
+
+    private companion object {
+        const val PREFERENCES = "pocketphoto-permissions"
+        const val KEY_PERMISSION_REQUESTED = "bluetooth-connect-requested"
     }
 }

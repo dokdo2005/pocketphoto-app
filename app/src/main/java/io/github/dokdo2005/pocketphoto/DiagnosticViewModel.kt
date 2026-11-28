@@ -8,6 +8,7 @@ import io.github.dokdo2005.pocketphoto.bluetooth.BluetoothDiagnosticException
 import io.github.dokdo2005.pocketphoto.bluetooth.PairedPrinter
 import io.github.dokdo2005.pocketphoto.bluetooth.RfcommService
 import io.github.dokdo2005.pocketphoto.protocol.DiagnosticRunner
+import io.github.dokdo2005.pocketphoto.protocol.DiagnosticPrivacy
 import io.github.dokdo2005.pocketphoto.protocol.IncompleteSppResponseException
 import io.github.dokdo2005.pocketphoto.protocol.ObexDiagnosticResult
 import io.github.dokdo2005.pocketphoto.protocol.SppDeviceInfo
@@ -17,8 +18,8 @@ import io.github.dokdo2005.pocketphoto.protocol.ValidationLevel
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-import java.util.UUID
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -145,9 +146,8 @@ class DiagnosticViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     fun stopDiagnostic() {
-        actionJob?.cancel()
-        actionJob = null
-        mutableState.update { it.copy(busyAction = null) }
+        val active = actionJob ?: return
+        active.cancel()
         log(LogLevel.INFO, "session", "Diagnostic stopped; active socket closure requested")
     }
 
@@ -160,8 +160,9 @@ class DiagnosticViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     private fun runAction(action: String, block: suspend () -> Unit) {
-        if (actionJob?.isActive == true) return
-        actionJob = viewModelScope.launch {
+        if (actionJob?.isCompleted == false) return
+        lateinit var launched: Job
+        launched = viewModelScope.launch(start = CoroutineStart.LAZY) {
             mutableState.update { it.copy(busyAction = action) }
             try {
                 block()
@@ -172,22 +173,29 @@ class DiagnosticViewModel(application: Application) : AndroidViewModel(applicati
                 val kind = (failure as? BluetoothDiagnosticException)?.kind?.name
                 log(LogLevel.ERROR, action, failure.message ?: failure.javaClass.simpleName, error = kind ?: failure.javaClass.simpleName)
             } finally {
-                mutableState.update { it.copy(busyAction = null) }
+                if (actionJob === launched) {
+                    actionJob = null
+                    mutableState.update { it.copy(busyAction = null) }
+                }
             }
         }
+        actionJob = launched
+        launched.start()
     }
 
     private fun log(level: LogLevel, channel: String, event: String, tx: String? = null, rx: String? = null, duration: Long? = null, error: String? = null, validation: String = ValidationLevel.STATIC_VERIFIED.name) {
         val item = DiagnosticLog(
             time = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSSXXX", Locale.US).format(Date()),
             level = level, stage = mutableState.value.busyAction ?: channel, channel = channel,
-            event = event.redactMac(), txHex = tx, rxHex = rx, durationMs = duration,
-            error = error?.redactMac(), validation = validation,
+            event = DiagnosticPrivacy.redactMacAddresses(event),
+            txHex = tx?.let(DiagnosticPrivacy::redactMacAddresses),
+            rxHex = rx?.let(DiagnosticPrivacy::redactMacAddresses),
+            durationMs = duration,
+            error = error?.let(DiagnosticPrivacy::redactMacAddresses), validation = validation,
         )
         mutableLogs.update { (it + item).takeLast(300) }
     }
 }
 
-private fun String.redactMac(): String = replace(Regex("(?i)(?:[0-9a-f]{2}:){5}[0-9a-f]{2}"), "**:**:**:**:**:**")
 private fun ByteArray.hex(): String = joinToString(" ") { "%02X".format(it) }
 private fun ByteArray.hexOrNull(): String? = takeIf { it.isNotEmpty() }?.hex()

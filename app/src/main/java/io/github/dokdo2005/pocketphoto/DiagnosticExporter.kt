@@ -5,6 +5,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.UUID
+import io.github.dokdo2005.pocketphoto.protocol.DiagnosticPrivacy
 
 object DiagnosticExporter {
     private fun now() = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSSXXX", Locale.US).format(Date())
@@ -23,7 +24,7 @@ object DiagnosticExporter {
         val eventLines = logs.joinToString(",\n") { log ->
             """{"time":${q(log.time)},"level":${q(log.level.name)},"stage":${q(log.stage)},"channel":${q(log.channel)},"event":${q(log.event)},"txHex":${log.txHex?.let(::q) ?: "null"},"rxHex":${log.rxHex?.let(::q) ?: "null"},"durationMs":${log.durationMs ?: "null"},"error":${log.error?.let(::q) ?: "null"},"validation":${q(log.validation)}}"""
         }
-        return """{
+        return DiagnosticPrivacy.redactMacAddresses("""{
   "diagnosticId":${q(UUID.randomUUID().toString())},
   "exportedAt":${q(now())},
   "appVersion":"0.1.0-alpha.1 (1)",
@@ -42,10 +43,10 @@ object DiagnosticExporter {
   "logs":[
     $eventLines
   ]
-}"""
+}""")
     }
 
-    fun toText(state: DiagnosticUiState, logs: List<DiagnosticLog>): String = buildString {
+    fun toText(state: DiagnosticUiState, logs: List<DiagnosticLog>): String = DiagnosticPrivacy.redactMacAddresses(buildString {
         appendLine("# Pocket Photo PD221 Diagnostic")
         appendLine("Diagnostic ID: ${UUID.randomUUID()}")
         appendLine("Exported: ${now()}")
@@ -72,7 +73,7 @@ object DiagnosticExporter {
         appendLine()
         appendLine("## Events")
         logs.forEach { appendLine("${it.time} [${it.level}] ${it.stage} / ${it.channel}: ${it.event}; tx=${it.txHex ?: "-"}; rx=${it.rxHex ?: "-"}; durationMs=${it.durationMs ?: "-"}; error=${it.error ?: "-"}; validation=${it.validation}") }
-    }
+    })
 
     private fun q(value: String): String = buildString {
         append('"')

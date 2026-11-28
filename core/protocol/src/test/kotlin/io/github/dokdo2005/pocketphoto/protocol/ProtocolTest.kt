@@ -48,6 +48,15 @@ class ProtocolTest {
         }
     }
 
+    @Test fun obexHeaderParserRejectsTruncatedSequenceAndInvalidLength() {
+        assertThrows(ProtocolException::class.java) {
+            ObexPacketCodec.parseHeaders(byteArrayOf(0xA0.toByte(), 0, 4, 0x42, 0, 2))
+        }
+        assertThrows(ProtocolException::class.java) {
+            ObexPacketCodec.parseHeaders(byteArrayOf(0xA0.toByte(), 0, 4, 0x42, 0, 8))
+        }
+    }
+
     @Test fun sppRequestMatchesApkFixture() {
         assertEquals(SppDeviceInfoProtocol.DEVICE_INFO_REQUEST_HEX, SppDeviceInfoProtocol.deviceInfoRequest().joinToString("") { "%02x".format(it) })
     }
@@ -73,6 +82,20 @@ class ProtocolTest {
         assertThrows(ProtocolException::class.java) { SppDeviceInfoProtocol.parseDeviceInfo(ByteArray(30)) }
         val unknown = ByteArray(32).also { it[0] = 0x55; it[1] = 0x55; it[2] = 1; it[4] = 9 }
         assertThrows(ProtocolException::class.java) { SppDeviceInfoProtocol.parseDeviceInfo(unknown) }
+    }
+
+    @Test fun sppParserAcceptsKnownShortVariantAndRejectsOversizedResponse() {
+        val known = ByteArray(31).also { it[0] = 0x55; it[1] = 0x55; it[2] = 1; it[4] = 3 }
+        assertEquals(0, SppDeviceInfoProtocol.parseDeviceInfo(known).statusCode)
+        assertThrows(ProtocolException::class.java) { SppDeviceInfoProtocol.parseDeviceInfo(ByteArray(33)) }
+    }
+
+    @Test fun diagnosticPrivacyRedactsMacTextAndSppBytes() {
+        assertEquals("printer **:**:**:**:**:** failed", DiagnosticPrivacy.redactMacAddresses("printer 01:23:45:67:89:AB failed"))
+        val response = ByteArray(32) { it.toByte() }
+        val masked = DiagnosticPrivacy.maskSppMac(response)
+        assertArrayEquals(byteArrayOf(14, 15, 16, 17, 18, 19), response.copyOfRange(14, 20))
+        assertArrayEquals(ByteArray(6), masked.copyOfRange(14, 20))
     }
 
     @Test fun fakeTransportObexSessionDoesConnectAndDisconnectOnly() {

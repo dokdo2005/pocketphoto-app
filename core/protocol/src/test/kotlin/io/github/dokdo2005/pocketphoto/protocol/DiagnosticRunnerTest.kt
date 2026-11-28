@@ -5,7 +5,14 @@ import java.io.ByteArrayOutputStream
 import java.io.EOFException
 import java.io.InputStream
 import java.io.OutputStream
+import java.io.IOException
 import java.net.SocketTimeoutException
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -65,15 +72,49 @@ class DiagnosticRunnerTest {
         assertEquals(1, fake.connections.single().closeCount)
     }
 
+    @Test fun cancellationDuringSecondConnectClosesTheFirstSocketAndPropagates() = runBlocking {
+        val fake = FakeTransport(cancelOnOpenNumber = 2)
+        val failure = runCatching {
+            DiagnosticRunner(fake).oppThenSppConnectionCheck("fake", "opp", "spp")
+        }.exceptionOrNull()
+        assertTrue(failure is CancellationException)
+        assertEquals(1, fake.connections.single().closeCount)
+    }
+
+    @Test fun cancellingBlockedReadClosesSocket() = runBlocking {
+        val connection = BlockingConnection()
+        val transport = object : RfcommTransport {
+            override suspend fun open(peerId: String, serviceUuid: String, connectTimeoutMs: Long) = connection
+        }
+        val job = launch(Dispatchers.Default) { runCatching { DiagnosticRunner(transport).readDeviceInfo("fake", "spp") } }
+        assertTrue(connection.readStarted.await(1, TimeUnit.SECONDS))
+        job.cancelAndJoin()
+        assertTrue(connection.closed.await(1, TimeUnit.SECONDS))
+    }
+
+    @Test fun obexOverallReadDeadlineClosesSocket() = runBlocking {
+        val connection = BlockingConnection()
+        val transport = object : RfcommTransport {
+            override suspend fun open(peerId: String, serviceUuid: String, connectTimeoutMs: Long) = connection
+        }
+        val failure = runCatching {
+            DiagnosticRunner(transport).obexConnectDisconnect("fake", "opp")
+        }.exceptionOrNull()
+        assertTrue(failure is SocketTimeoutException)
+        assertTrue(connection.closed.await(1, TimeUnit.SECONDS))
+    }
+
     private class FakeTransport(
         private val input: InputStream = ByteArrayInputStream(ByteArray(0)),
         private val failOnOpenNumber: Int? = null,
+        private val cancelOnOpenNumber: Int? = null,
     ) : RfcommTransport {
         val connections = mutableListOf<FakeConnection>()
         var openCount = 0
             private set
         override suspend fun open(peerId: String, serviceUuid: String, connectTimeoutMs: Long): ByteConnection {
             openCount++
+            if (openCount == cancelOnOpenNumber) throw CancellationException("fake connect cancelled")
             if (openCount == failOnOpenNumber) error("fake failure on $serviceUuid")
             return FakeConnection(input).also { connections += it }
         }
@@ -100,5 +141,22 @@ class DiagnosticRunnerTest {
             if (delegate.available() == 0) ended = true
             return count
         }
+    }
+
+    private class BlockingConnection : ByteConnection {
+        val readStarted = CountDownLatch(1)
+        val closed = CountDownLatch(1)
+        override val isConnected: Boolean get() = closed.count > 0
+        override val input: InputStream = object : InputStream() {
+            override fun read(): Int = awaitClose()
+            override fun read(buffer: ByteArray, offset: Int, length: Int): Int = awaitClose()
+            private fun awaitClose(): Int {
+                readStarted.countDown()
+                closed.await()
+                throw IOException("fake socket closed")
+            }
+        }
+        override val output: OutputStream = ByteArrayOutputStream()
+        override fun close() { closed.countDown() }
     }
 }

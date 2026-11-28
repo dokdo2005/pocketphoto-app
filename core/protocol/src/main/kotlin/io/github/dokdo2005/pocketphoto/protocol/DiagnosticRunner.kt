@@ -2,7 +2,9 @@ package io.github.dokdo2005.pocketphoto.protocol
 
 import java.io.EOFException
 import java.net.SocketTimeoutException
+import kotlinx.coroutines.CancellationException
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -20,7 +22,7 @@ class DiagnosticRunner(private val transport: RfcommTransport) {
 
     suspend fun obexConnectDisconnect(peerId: String, serviceUuid: String, timeoutMs: Long = 12_000): ObexDiagnosticResult {
         val connection = transport.open(peerId, serviceUuid, timeoutMs)
-        return onIo(connection) {
+        return onIo(connection, operationTimeoutMs = 3_000) {
             connection.setReadTimeoutMillis(1_500)
             ObexDiagnosticSession().connectAndDisconnect(connection)
         }
@@ -30,7 +32,10 @@ class DiagnosticRunner(private val transport: RfcommTransport) {
         val opp = transport.open(peerId, oppUuid, timeoutMs)
         val spp = try {
             transport.open(peerId, sppUuid, timeoutMs)
-        } catch (failure: Throwable) {
+        } catch (cancelled: CancellationException) {
+            runCatching { opp.close() }
+            throw cancelled
+        } catch (failure: Exception) {
             return onIo(opp) { SequentialConnectionResult(opp.isConnected, false, failure.message ?: failure.javaClass.simpleName) }
         }
         return onIo(listOf(opp, spp)) { SequentialConnectionResult(opp.isConnected, spp.isConnected) }
@@ -60,20 +65,39 @@ class DiagnosticRunner(private val transport: RfcommTransport) {
         }
     }
 
-    private suspend fun <T> onIo(connection: ByteConnection, operation: () -> T): T = onIo(listOf(connection), operation)
+    private suspend fun <T> onIo(
+        connection: ByteConnection,
+        operationTimeoutMs: Long? = null,
+        operation: () -> T,
+    ): T = onIo(listOf(connection), operationTimeoutMs, operation)
 
-    private suspend fun <T> onIo(connections: List<ByteConnection>, operation: () -> T): T = suspendCancellableCoroutine { continuation ->
+    private suspend fun <T> onIo(
+        connections: List<ByteConnection>,
+        operationTimeoutMs: Long? = null,
+        operation: () -> T,
+    ): T = suspendCancellableCoroutine { continuation ->
         val completed = AtomicBoolean(false)
+        val timeout = operationTimeoutMs?.let { timeoutMs ->
+            timeoutExecutor.schedule({
+                if (completed.compareAndSet(false, true)) {
+                    connections.forEach { runCatching { it.close() } }
+                    if (continuation.isActive) continuation.resumeWithException(SocketTimeoutException("OBEX diagnostic deadline reached"))
+                }
+            }, timeoutMs, TimeUnit.MILLISECONDS)
+        }
         continuation.invokeOnCancellation {
+            timeout?.cancel(false)
             if (completed.compareAndSet(false, true)) connections.forEach { runCatching { it.close() } }
         }
         ioExecutor.execute {
             try {
                 val value = operation()
                 connections.forEach { runCatching { it.close() } }
+                timeout?.cancel(false)
                 if (completed.compareAndSet(false, true) && continuation.isActive) continuation.resumeWith(Result.success(value))
             } catch (failure: Throwable) {
                 connections.forEach { runCatching { it.close() } }
+                timeout?.cancel(false)
                 if (completed.compareAndSet(false, true) && continuation.isActive) continuation.resumeWithException(failure)
             }
         }
@@ -81,5 +105,6 @@ class DiagnosticRunner(private val transport: RfcommTransport) {
 
     companion object {
         private val ioExecutor = Executors.newCachedThreadPool { runnable -> Thread(runnable, "pocketphoto-protocol-io").apply { isDaemon = true } }
+        private val timeoutExecutor = Executors.newSingleThreadScheduledExecutor { runnable -> Thread(runnable, "pocketphoto-protocol-timeout").apply { isDaemon = true } }
     }
 }
