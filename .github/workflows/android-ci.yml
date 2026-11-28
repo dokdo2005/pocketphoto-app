@@ -3,7 +3,7 @@ name: Android CI
 on:
   push:
     branches: [main]
-    tags: ['v*']
+    tags: ["v*"]
   pull_request:
   workflow_dispatch:
     inputs:
@@ -31,7 +31,7 @@ jobs:
         uses: actions/setup-java@v6
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: "17"
           cache: gradle
 
       - name: Set up Android SDK tools
@@ -109,75 +109,6 @@ jobs:
         if: always() && steps.apk-build.outcome == 'success'
         run: bash scripts/verify-debug-apk.sh app/build/outputs/apk/debug/app-debug.apk
 
-      - name: Compose CI report for email
-        id: email-report
-        if: always()
-        env:
-          UNIT_TESTS_OUTCOME: ${{ steps.unit-tests.outcome }}
-          PYTHON_TESTS_OUTCOME: ${{ steps.python-tests.outcome }}
-          FIXTURES_OUTCOME: ${{ steps.fixture-validation.outcome }}
-          LINT_OUTCOME: ${{ steps.lint.outcome }}
-          APK_BUILD_OUTCOME: ${{ steps.apk-build.outcome }}
-          APK_VERIFICATION_OUTCOME: ${{ steps.apk-verification.outcome }}
-        run: |
-          report="$RUNNER_TEMP/pd221-ci-diagnostics/ci-report.md"
-          mkdir -p "$(dirname "$report")"
-          {
-            echo "# Pocket Photo Android CI report"
-            echo
-            echo "- Repository: $GITHUB_REPOSITORY"
-            echo "- Commit: $GITHUB_SHA"
-            echo "- Run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
-            echo "- Unit tests: ${UNIT_TESTS_OUTCOME:-not run}"
-            echo "- Python protocol tools: ${PYTHON_TESTS_OUTCOME:-not run}"
-            echo "- Protocol fixtures: ${FIXTURES_OUTCOME:-not run}"
-            echo "- Android Lint: ${LINT_OUTCOME:-not run}"
-            echo "- APK build: ${APK_BUILD_OUTCOME:-not run}"
-            echo "- APK verification: ${APK_VERIFICATION_OUTCOME:-not run}"
-            echo
-            echo '## Gradle unit tests'
-            cat "$RUNNER_TEMP/pd221-ci-diagnostics/test-summary.md" 2>/dev/null || echo 'No JUnit summary was produced.'
-            if [[ -f app/build/outputs/apk/debug/APK-VERIFICATION.txt ]]; then
-              echo
-              echo '## APK verification'
-              cat app/build/outputs/apk/debug/APK-VERIFICATION.txt
-            fi
-            if [[ -f app/build/reports/lint-results-debug.txt ]]; then
-              echo
-              echo '## Lint findings'
-              cat app/build/reports/lint-results-debug.txt
-            fi
-          } > "$report"
-          cat "$report" >> "$GITHUB_STEP_SUMMARY"
-
-      - name: Email CI report (optional)
-        id: send-email
-        if: always() && github.event_name != 'pull_request' && vars.PHASE3_REPORT_EMAIL_ENABLED == 'true'
-        continue-on-error: true
-        uses: dawidd6/action-send-mail@v23
-        with:
-          server_address: smtp.gmail.com
-          server_port: 465
-          secure: true
-          username: ${{ secrets.REPORTS_EMAIL_USERNAME }}
-          password: ${{ secrets.REPORTS_EMAIL_APP_PASSWORD }}
-          from: ${{ secrets.REPORTS_EMAIL_USERNAME }}
-          to: dokdo2005.dev@gmail.com
-          subject: "Pocket Photo CI — ${{ github.ref_name }} — ${{ job.status }}"
-          body: file://${{ runner.temp }}/pd221-ci-diagnostics/ci-report.md
-
-      - name: Record optional email outcome
-        if: always()
-        env:
-          EMAIL_OUTCOME: ${{ steps.send-email.outcome }}
-          EMAIL_ENABLED: ${{ vars.PHASE3_REPORT_EMAIL_ENABLED }}
-        run: |
-          if [[ "$EMAIL_ENABLED" == 'true' ]]; then
-            echo "Optional report email: ${EMAIL_OUTCOME:-not attempted}" >> "$GITHUB_STEP_SUMMARY"
-          else
-            echo 'Optional report email: disabled (PHASE3_REPORT_EMAIL_ENABLED is not true)' >> "$GITHUB_STEP_SUMMARY"
-          fi
-
   publish-release:
     name: Publish verified debug APK
     needs: verify
@@ -193,7 +124,7 @@ jobs:
         uses: actions/setup-java@v6
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: "17"
           cache: gradle
 
       - name: Set up Android SDK tools
