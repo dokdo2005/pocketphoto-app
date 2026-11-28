@@ -119,4 +119,13 @@ class PrinterProfilesTest {
         val result = PrinterIdentificationResult.fromEvidence("unknown", setOf(opp, spp), true, response)
         assertEquals(PrintValidation.NOT_TESTED, result.printValidation)
     }
+
+    @Test fun acceptedImageTransferRemainsDistinctFromPhysicalPrintVerification() {
+        val result = PrinterIdentificationResult.fromEvidence(
+            "unknown", setOf(opp, spp), true, response, userConfirmedModel = "PD221",
+            printValidation = PrintValidation.TRANSFER_VERIFIED,
+        )
+        assertEquals(PrintValidation.TRANSFER_VERIFIED, result.printValidation)
+        assertNotEquals(PrintValidation.PRINT_VERIFIED, result.printValidation)
+    }
 }

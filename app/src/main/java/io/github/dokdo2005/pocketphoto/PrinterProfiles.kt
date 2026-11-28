@@ -222,7 +222,7 @@ class PrinterRegistrationStore(context: Context) {
     }
     private companion object {
         const val KEY_LAST = "last-printer-id"
-        const val CURRENT_APP_VERSION = "0.2.0-alpha.2"
+        const val CURRENT_APP_VERSION = "0.3.0-alpha.1"
         const val SDP_RETRY_INTERVAL_MS = 24L * 60 * 60 * 1000
     }
 }

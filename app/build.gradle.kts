@@ -11,8 +11,8 @@ android {
         applicationId = "io.github.dokdo2005.pocketphoto"
         minSdk = libs.versions.min.sdk.get().toInt()
         targetSdk = libs.versions.compile.sdk.get().toInt()
-        versionCode = 3
-        versionName = "0.2.0-alpha.2"
+        versionCode = 4
+        versionName = "0.3.0-alpha.1"
     }
 
     signingConfigs {
@@ -24,9 +24,15 @@ android {
         }
     }
 
-    buildFeatures { compose = true }
+    buildFeatures {
+        compose = true
+        buildConfig = true
+    }
+    val livePutEnabled = providers.gradleProperty("enableLiveBluetoothPut").orNull == "true"
     buildTypes {
+        getByName("debug") { buildConfigField("boolean", "REAL_BLUETOOTH_PUT_ENABLED", livePutEnabled.toString()) }
         getByName("release") {
+            buildConfigField("boolean", "REAL_BLUETOOTH_PUT_ENABLED", "false")
             signingConfig = signingConfigs.getByName("release")
             isMinifyEnabled = false
         }

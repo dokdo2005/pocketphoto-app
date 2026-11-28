@@ -24,6 +24,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -39,6 +40,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import io.github.dokdo2005.pocketphoto.DiagnosticViewModel
+import io.github.dokdo2005.pocketphoto.BuildConfig
 import io.github.dokdo2005.pocketphoto.bluetooth.PairedPrinter
 
 @Composable
@@ -59,6 +61,14 @@ fun DiagnosticScreen(
     var confirmModelPd221 by remember { mutableStateOf(false) }
     var showAdvancedDiagnostics by remember { mutableStateOf(false) }
     var showPrinterNameDialog by remember { mutableStateOf(false) }
+    var showPrintApproval by remember { mutableStateOf(false) }
+    var confirmPrintModel by remember { mutableStateOf(false) }
+    var confirmPrintMedia by remember { mutableStateOf(false) }
+    var approvedPeerId by remember { mutableStateOf("") }
+    var approvedImageIdentity by remember { mutableStateOf("") }
+    var approvedImageLength by remember { mutableStateOf(0L) }
+    var approvedPrinterLabel by remember { mutableStateOf("") }
+    var approvedImageLabel by remember { mutableStateOf("") }
     var customPrinterName by remember { mutableStateOf("") }
     val selected = state.selectedPrinter
     val canRun = state.permissionGranted && state.bluetoothEnabled == true && selected != null && state.busyAction == null
@@ -80,6 +90,38 @@ fun DiagnosticScreen(
                 }) { Text("Send once") }
             },
             dismissButton = { TextButton(onClick = { showDeviceInfoConsent = false }) { Text("Cancel") } },
+        )
+    }
+
+    if (showPrintApproval) {
+        AlertDialog(
+            onDismissRequest = { showPrintApproval = false },
+            title = { Text("Approve one print transfer?") },
+            text = {
+                Column {
+                    Text("Target: $approvedPrinterLabel · registered PD221")
+                    Text("Image: $approvedImageLabel")
+                    Text("This approval is for the currently selected registered printer and this prepared JPEG only. The app rechecks both immediately before transfer. An uncertain result is never retried automatically. OBEX acceptance does not confirm physical printing.")
+                    Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                        Checkbox(checked = confirmPrintModel, onCheckedChange = { confirmPrintModel = it })
+                        Text("I confirm this is my registered PD221")
+                    }
+                    Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                        Checkbox(checked = confirmPrintMedia, onCheckedChange = { confirmPrintMedia = it })
+                        Text("Print media is loaded and ready")
+                    }
+                    Text(if (BuildConfig.REAL_BLUETOOTH_PUT_ENABLED) "This development build has live Bluetooth PUT enabled. The explicit approval below authorizes exactly one image transfer." else "Actual Bluetooth PUT is locked in this build. Confirming records the blocked attempt and sends no image data.", style = MaterialTheme.typography.bodySmall)
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    showPrintApproval = false
+                    viewModel.approveAndPrint(confirmPrintModel, confirmPrintMedia, approvedPeerId, approvedImageIdentity, approvedImageLength)
+                    confirmPrintModel = false
+                    confirmPrintMedia = false
+                }, enabled = confirmPrintModel && confirmPrintMedia) { Text("Approve one attempt") }
+            },
+            dismissButton = { TextButton(onClick = { showPrintApproval = false }) { Text("Cancel") } },
         )
     }
 
@@ -129,8 +171,8 @@ fun DiagnosticScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Text("Pocket Photo", style = MaterialTheme.typography.headlineMedium)
-            Text("Pocket Photo · 0.2.0-alpha.2", style = MaterialTheme.typography.titleMedium)
-            Text("Print transfer remains disabled in this pre-release; actual output is not validated.", style = MaterialTheme.typography.bodyMedium)
+            Text("Pocket Photo · 0.3.0-alpha.1", style = MaterialTheme.typography.titleMedium)
+            Text("Bluetooth image transfer remains locked by default; physical output is not validated.", style = MaterialTheme.typography.bodyMedium)
 
             SectionCard("Printer") {
                 Text(state.discoveryStatus.ifBlank { "Looking for a paired compatible printer…" })
@@ -155,8 +197,8 @@ fun DiagnosticScreen(
                 if (state.busyAction != null) Text("Working: ${state.busyAction}…")
             }
 
-            SectionCard("Photo preparation · transfer locked") {
-                Text("Actual printing is disabled in this prerelease. This only prepares a local JPEG and sends no printer command.")
+            SectionCard("Photo preparation · Bluetooth transfer locked by default") {
+                Text("Select and preview a local JPEG. Release builds do not send image data over Bluetooth.")
                 Button(onClick = onPickImage) { Text("Choose photo") }
                 state.imagePreparationMessage?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                 state.preparedImage?.let { image ->
@@ -168,6 +210,31 @@ fun DiagnosticScreen(
                     ValueLine("Image", "${image.width} × ${image.height} · ${image.file.length()} bytes")
                     ValueLine("Format", "JPEG baseline · ${image.mimeType}")
                     TextButton(onClick = viewModel::clearPreparedImage) { Text("Remove photo") }
+                    Button(
+                        onClick = {
+                            val printer = state.selectedPrinter
+                            val prepared = state.preparedImage
+                            if (printer != null && prepared != null) {
+                                approvedPeerId = printer.device.address
+                                approvedImageIdentity = prepared.file.canonicalPath
+                                approvedImageLength = prepared.file.length()
+                                approvedPrinterLabel = state.selectedPrinterCustomName ?: printer.name.ifBlank { "PD221" }
+                                approvedImageLabel = "${prepared.displayName} · ${prepared.width} × ${prepared.height} · ${prepared.file.length()} bytes"
+                                confirmPrintModel = false
+                                confirmPrintMedia = false
+                                showPrintApproval = true
+                            }
+                        },
+                        enabled = state.registrationComplete && state.identification?.modelIdentity == io.github.dokdo2005.pocketphoto.ModelIdentity.USER_CONFIRMED && state.busyAction == null,
+                    ) { Text(if (BuildConfig.REAL_BLUETOOTH_PUT_ENABLED) "Review one-time print approval" else "Review one-time print approval · locked") }
+                }
+                state.printMessage?.let { Text(it) }
+                if (state.printTotalBytes > 0) {
+                    LinearProgressIndicator(progress = { (state.printProgressBytes.toFloat() / state.printTotalBytes).coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth())
+                    ValueLine("Acknowledged image data", "${state.printProgressBytes} / ${state.printTotalBytes} bytes")
+                    if (state.busyAction == "Print") OutlinedButton(onClick = viewModel::cancelPrint) { Text("Cancel transfer") }
+                    ValueLine("Transfer state", state.printJob.state.name)
+                    ValueLine("Physical print", "Not confirmed")
                 }
             }
 

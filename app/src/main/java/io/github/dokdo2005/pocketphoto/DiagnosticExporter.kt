@@ -26,7 +26,7 @@ object DiagnosticExporter {
         return DiagnosticPrivacy.redactMacAddresses("""{
   "diagnosticId":${q(state.diagnosticId)},
   "exportedAt":${q(now())},
-  "appVersion":"0.2.0-alpha.2 (3)",
+  "appVersion":"0.3.0-alpha.1 (4)",
   "androidVersion":${q(Build.VERSION.RELEASE ?: "unknown")},
   "sdkInt":${Build.VERSION.SDK_INT},
   "deviceNameCandidate":${q(if (state.selectedPrinter?.isPd221Candidate == true) "PD221 candidate (name match)" else "unknown")},
@@ -54,7 +54,7 @@ object DiagnosticExporter {
         appendLine("# Pocket Photo PD221 Diagnostic")
         appendLine("Diagnostic ID: ${state.diagnosticId}")
         appendLine("Exported: ${now()}")
-        appendLine("App: 0.2.0-alpha.2 (3)")
+        appendLine("App: 0.3.0-alpha.1 (4)")
         appendLine("Android: ${Build.VERSION.RELEASE ?: "unknown"} (SDK ${Build.VERSION.SDK_INT})")
         appendLine("Device name candidate: ${if (state.selectedPrinter?.isPd221Candidate == true) "PD221 candidate (name match only)" else "unknown"}")
         appendLine("User confirmed model: ${if (state.identification?.modelIdentity == ModelIdentity.USER_CONFIRMED) "PD221" else "unknown"}")

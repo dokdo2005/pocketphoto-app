@@ -19,6 +19,13 @@ import io.github.dokdo2005.pocketphoto.protocol.SppDeviceInfo
 import io.github.dokdo2005.pocketphoto.protocol.SppDeviceInfoProtocol
 import io.github.dokdo2005.pocketphoto.protocol.SequentialConnectionResult
 import io.github.dokdo2005.pocketphoto.protocol.ValidationLevel
+import io.github.dokdo2005.pocketphoto.protocol.ObexPutSession
+import io.github.dokdo2005.pocketphoto.protocol.PrintApprovalSnapshot
+import io.github.dokdo2005.pocketphoto.protocol.PrintJob
+import io.github.dokdo2005.pocketphoto.protocol.PrintJobState
+import io.github.dokdo2005.pocketphoto.protocol.PrintSessionManager
+import io.github.dokdo2005.pocketphoto.protocol.PrintResult
+import java.security.MessageDigest
 import java.text.SimpleDateFormat
 import java.io.IOException
 import java.util.Date
@@ -81,6 +88,11 @@ data class DiagnosticUiState(
     val preparedImage: PreparedImage? = null,
     val imagePreview: Bitmap? = null,
     val imagePreparationMessage: String? = null,
+    val printJob: PrintJob = PrintJob(),
+    val printProgressBytes: Long = 0,
+    val printTotalBytes: Long = 0,
+    val printMessage: String? = null,
+    val printResult: PrintResult? = null,
 ) {
     val selectedPrinter: PairedPrinter? get() = printers.firstOrNull { it.device.address == selectedPeerId }
 }
@@ -89,6 +101,7 @@ class DiagnosticViewModel(application: Application) : AndroidViewModel(applicati
     private val bluetooth = AndroidBluetoothDiagnostics(application)
     private val runner = DiagnosticRunner(bluetooth)
     private val registrations = PrinterRegistrationStore(application)
+    private val printSessions = PrintSessionManager()
     private val mutableState = MutableStateFlow(DiagnosticUiState(bluetoothSupported = bluetooth.isSupported()))
     val state: StateFlow<DiagnosticUiState> = mutableState.asStateFlow()
     private val mutableLogs = MutableStateFlow<List<DiagnosticLog>>(emptyList())
@@ -305,6 +318,7 @@ class DiagnosticViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     fun selectPrinter(peerId: String) {
+        if (mutableState.value.busyAction != null) return
         if (mutableState.value.selectedPeerId != peerId) closeActiveConnections()
         mutableState.update { current ->
             val printer = current.printers.firstOrNull { it.device.address == peerId }
@@ -410,6 +424,7 @@ class DiagnosticViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     fun prepareImage(uri: Uri) {
+        if (mutableState.value.busyAction == "Print") return
         imageGeneration += 1
         val generation = imageGeneration
         imageJob?.cancel()
@@ -444,11 +459,154 @@ class DiagnosticViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     fun clearPreparedImage() {
+        if (mutableState.value.busyAction == "Print") return
         imageGeneration += 1
         imageJob?.cancel()
         mutableState.value.preparedImage?.file?.delete()
         mutableState.update { it.copy(preparedImage = null, imagePreview = null, imagePreparationMessage = null) }
     }
+
+    /** Invoked only by the explicit confirmation dialog. Approval is one-shot and bound to this printer and JPEG digest. */
+    fun approveAndPrint(modelConfirmed: Boolean, mediaConfirmed: Boolean, approvedPeerId: String, approvedImageIdentity: String, approvedImageLength: Long) = runAction("Print") {
+        val frozenPrinter = mutableState.value.selectedPrinter ?: error("Select a registered printer")
+        val frozenImage = mutableState.value.preparedImage ?: error("Prepare a JPEG first")
+        require(frozenPrinter.device.address == approvedPeerId && frozenImage.file.canonicalPath == approvedImageIdentity &&
+            frozenImage.file.length() == approvedImageLength) { "The printer or image changed after the approval dialog opened" }
+        val record = registrations.registration(frozenPrinter.device.address) ?: error("Printer is not registered")
+        require(record.compatibility == CompatibilityState.PROTOCOL_VERIFIED &&
+            record.restoredIdentification().compatibility == CompatibilityState.PROTOCOL_VERIFIED &&
+            record.profileId == PrinterProfileRegistry.PD221.id) { "A registered, protocol-verified PD221 profile is required" }
+        require(record.confirmedModel.equals("PD221", true) && modelConfirmed) { "Confirm the target is a PD221" }
+        require(mediaConfirmed) { "Confirm print media is loaded" }
+        val digest = withContext(Dispatchers.IO) { sha256(frozenImage.file) }
+        val snapshot = PrintApprovalSnapshot(
+            peerId = frozenPrinter.device.address,
+            profileId = record.profileId,
+            imageIdentity = approvedImageIdentity,
+            imageLength = approvedImageLength,
+            imageSha256 = digest,
+            modelConfirmed = modelConfirmed,
+            mediaConfirmed = mediaConfirmed,
+        )
+        val jobId = java.util.UUID.randomUUID().toString()
+        mutableState.update { it.copy(printJob = PrintJob(jobId, PrintJobState.PREPARING), printProgressBytes = 0, printTotalBytes = snapshot.imageLength, printResult = null) }
+        val approval = printSessions.approve(snapshot)
+        log(LogLevel.INFO, "print", "PRINT_JOB_CREATED job=$jobId")
+        log(LogLevel.INFO, "print", "PRINT_JOB_APPROVAL_REQUIRED; target and image snapshot frozen")
+        val currentPrinter = mutableState.value.selectedPrinter
+        val currentImage = mutableState.value.preparedImage
+        val currentRecord = currentPrinter?.let { registrations.registration(it.device.address) }
+        require(currentPrinter?.device?.address == snapshot.peerId && currentRecord?.profileId == snapshot.profileId &&
+            currentRecord?.compatibility == CompatibilityState.PROTOCOL_VERIFIED &&
+            currentRecord?.restoredIdentification()?.compatibility == CompatibilityState.PROTOCOL_VERIFIED &&
+            currentRecord?.profileId == PrinterProfileRegistry.PD221.id) { "Approved printer changed or is no longer verified" }
+        require(currentImage?.file?.canonicalPath == snapshot.imageIdentity && currentImage.file.exists() &&
+            currentImage.file.length() == snapshot.imageLength && withContext(Dispatchers.IO) { sha256(currentImage.file) } == snapshot.imageSha256) {
+            "Approved image changed before transfer"
+        }
+        val liveTransportEnabled = printSessions.consume(approval, snapshot, BuildConfig.REAL_BLUETOOTH_PUT_ENABLED)
+        log(LogLevel.SUCCESS, "print", "PRINT_JOB_APPROVED one-shot approval consumed")
+        if (!liveTransportEnabled) {
+            mutableState.update { it.copy(printJob = PrintJob(jobId, PrintJobState.FAILED), printMessage = "Actual Bluetooth PUT is locked in this build; no data was sent") }
+            log(LogLevel.WARNING, "print", "PRINT_JOB_BLOCKED reason=real Bluetooth PUT locked; no transport opened")
+            return@runAction
+        }
+        val resumeAuto = activeOpp != null || activeSpp != null
+        closeActiveConnections()
+        var sessionDeadlineNanos = Long.MAX_VALUE
+        try {
+            printSessions.withExclusiveOwnership {
+                sessionDeadlineNanos = System.nanoTime() + PRINT_SESSION_TIMEOUT_MS * 1_000_000L
+                mutableState.update { it.copy(printJob = PrintJob(jobId, PrintJobState.CONNECTING), printProgressBytes = 0, printTotalBytes = snapshot.imageLength, printMessage = "Connecting to approved printer…", printResult = null) }
+                log(LogLevel.INFO, "print", "PRINT_SESSION_STARTED transport=REAL_BLUETOOTH")
+                val connection = bluetooth.connect(frozenPrinter, RfcommService.OPP)
+                connection.setReadTimeoutMillis(30_000)
+                activeOpp = connection
+                log(LogLevel.SUCCESS, "print", "PRINT_TRANSPORT_CONNECTED channel=OPP")
+                val sppConnection = bluetooth.connect(frozenPrinter, RfcommService.SPP)
+                activeSpp = sppConnection
+                log(LogLevel.SUCCESS, "print", "PRINT_TRANSPORT_CONNECTED channel=SPP")
+                mutableState.update { it.copy(printJob = PrintJob(jobId, PrintJobState.OPENING_OBEX_SESSION), printMessage = "Opening OBEX session…") }
+                val transferJob = currentCoroutineContext()[Job]
+                val result = withContext(Dispatchers.IO) {
+                    require(frozenImage.file.exists() && frozenImage.file.length() == snapshot.imageLength && sha256(frozenImage.file) == snapshot.imageSha256) {
+                        "Approved image changed before PUT"
+                    }
+                    frozenImage.file.inputStream().use { input ->
+                        ObexPutSession().send(connection, input, snapshot.imageLength, "pocket-photo.jpg", "image/jpeg",
+                            cancelled = { transferJob?.isActive != true || System.nanoTime() >= sessionDeadlineNanos },
+                            onProgress = { sent, total ->
+                                mutableState.update { it.copy(printJob = PrintJob(jobId, PrintJobState.TRANSFERRING), printProgressBytes = sent, printTotalBytes = total, printMessage = "Image bytes acknowledged: $sent / $total") }
+                                log(LogLevel.INFO, "print", "OBEX_PUT_PROGRESS acknowledged=$sent total=$total")
+                            },
+                            onObexConnected = { response ->
+                                mutableState.update { it.copy(printMessage = "OBEX session opened") }
+                                log(LogLevel.SUCCESS, "print", "OBEX_CONNECT_SUCCEEDED maxPacket=${response.maxPacketSize} connectionId=${response.connectionId?.let { "present" } ?: "absent"}")
+                            },
+                            onPutStarted = { log(LogLevel.INFO, "print", "OBEX_PUT_STARTED mime=image/jpeg bytes=${snapshot.imageLength}") },
+                            onDisconnectCompleted = { log(LogLevel.INFO, "print", "OBEX_DISCONNECT_COMPLETED") })
+                    }
+                }
+                val accepted = result.accepted
+                val job = PrintJob(jobId, if (accepted) PrintJobState.TRANSFER_ACCEPTED else PrintJobState.TRANSFER_REJECTED)
+                if (accepted) {
+                    registrations.registration(snapshot.peerId)?.let { registrations.save(it.copy(printValidation = PrintValidation.TRANSFER_VERIFIED)) }
+                }
+                mutableState.update { it.copy(printJob = job, printProgressBytes = result.bytesSent, printTotalBytes = snapshot.imageLength,
+                    printMessage = if (accepted) "Image transfer accepted; physical printing is not confirmed" else "Image transfer rejected",
+                    identification = if (accepted) it.identification?.copy(printValidation = PrintValidation.TRANSFER_VERIFIED) else it.identification,
+                    printResult = PrintResult(job, accepted, bytesAcknowledged = result.bytesSent, bytesTotal = snapshot.imageLength)) }
+                log(if (accepted) LogLevel.SUCCESS else LogLevel.ERROR, "print", if (accepted) "OBEX_PUT_ACCEPTED physicalPrint=NOT_CONFIRMED" else "OBEX_PUT_REJECTED")
+            }
+        } catch (failure: ObexPutSession.TransferOutcomeUnknownException) {
+            val job = PrintJob(jobId, PrintJobState.OUTCOME_UNKNOWN)
+            mutableState.update { it.copy(printJob = job, printMessage = "Transfer outcome unknown; do not retry automatically", printResult = PrintResult(job, false, bytesAcknowledged = mutableState.value.printProgressBytes, bytesTotal = snapshot.imageLength)) }
+            log(LogLevel.ERROR, "print", "PRINT_OUTCOME_UNKNOWN; automatic retry forbidden", error = failure.javaClass.simpleName)
+        } catch (failure: ObexPutSession.TransferRejectedException) {
+            val job = PrintJob(jobId, PrintJobState.TRANSFER_REJECTED)
+            mutableState.update { it.copy(printJob = job, printMessage = "Printer rejected the image transfer (0x${failure.responseCode.toString(16)})", printResult = PrintResult(job, false, bytesAcknowledged = mutableState.value.printProgressBytes, bytesTotal = snapshot.imageLength)) }
+            log(LogLevel.ERROR, "print", "OBEX_PUT_REJECTED response=0x${failure.responseCode.toString(16)}")
+        } catch (cancelled: CancellationException) {
+            if (System.nanoTime() >= sessionDeadlineNanos) {
+                val sent = mutableState.value.printProgressBytes
+                val job = PrintJob(jobId, if (sent > 0) PrintJobState.OUTCOME_UNKNOWN else PrintJobState.FAILED)
+                mutableState.update { it.copy(printJob = job, printMessage = if (sent > 0) "Session timed out after data may have reached printer; do not retry" else "Print session timed out before image data was acknowledged") }
+                log(if (sent > 0) LogLevel.ERROR else LogLevel.WARNING, "print", if (sent > 0) "PRINT_OUTCOME_UNKNOWN reason=session timeout; retry forbidden" else "PRINT_JOB_FAILED reason=session timeout")
+                return@runAction
+            }
+            val job = PrintJob(jobId, PrintJobState.CANCELLED)
+            mutableState.update { it.copy(printJob = job, printMessage = "Cancelled; printer may already have received data", printResult = PrintResult(job, false, bytesAcknowledged = mutableState.value.printProgressBytes, bytesTotal = snapshot.imageLength)) }
+            log(LogLevel.WARNING, "print", "PRINT_JOB_CANCELLED")
+            throw cancelled
+        } catch (failure: Throwable) {
+            val job = PrintJob(jobId, PrintJobState.FAILED)
+            mutableState.update { it.copy(printJob = job, printMessage = failure.message ?: "Print transfer failed") }
+            log(LogLevel.ERROR, "print", "PRINT_JOB_FAILED; automatic retry forbidden", error = failure.javaClass.simpleName)
+            throw failure
+        } finally {
+            runCatching { activeSpp?.close() }; activeSpp = null
+            runCatching { activeOpp?.close() }; activeOpp = null
+            log(LogLevel.INFO, "print", "PRINT_SESSION_CLOSED; sockets released")
+            if (resumeAuto && isForeground && allowAutoReconnect && frozenPrinter.device.address == registrations.lastPrinterId()) connectSavedPrinter(frozenPrinter)
+        }
+    }
+
+    fun cancelPrint() {
+        if (mutableState.value.busyAction == "Print") {
+            actionJob?.cancel()
+            closeActiveConnections()
+        }
+    }
+
+    private fun sha256(file: java.io.File): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        file.inputStream().use { input ->
+            val buffer = ByteArray(32 * 1024)
+            while (true) { val count = input.read(buffer); if (count < 0) break; digest.update(buffer, 0, count) }
+        }
+        return digest.digest().joinToString("") { "%02x".format(it) }
+    }
+
 
     override fun onCleared() {
         imageGeneration += 1
@@ -605,6 +763,7 @@ class DiagnosticViewModel(application: Application) : AndroidViewModel(applicati
         const val MAX_AUTOMATIC_SDP_QUERIES = 2
         const val AUTOMATIC_SDP_TIMEOUT_MS = 6_000L
         const val REGISTRATION_SDP_TIMEOUT_MS = 12_000L
+        const val PRINT_SESSION_TIMEOUT_MS = 180_000L
     }
 }
 

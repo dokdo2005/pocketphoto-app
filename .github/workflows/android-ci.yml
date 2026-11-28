@@ -111,8 +111,8 @@ jobs:
           bash scripts/verify-apk.sh
           --apk app/build/outputs/apk/debug/app-debug.apk
           --expected-application-id io.github.dokdo2005.pocketphoto
-          --expected-version-name 0.2.0-alpha.2
-          --expected-version-code 3
+          --expected-version-name 0.3.0-alpha.1
+          --expected-version-code 4
 
   publish-release:
     name: Publish signed release APK
@@ -173,8 +173,8 @@ jobs:
             echo 'Release tag must be a versioned alpha tag.' >&2
             exit 1
           fi
-          if [[ "${RELEASE_TAG#v}" != '0.2.0-alpha.2' ]]; then
-            echo 'This workflow is currently configured only for v0.2.0-alpha.2.' >&2
+          if [[ "${RELEASE_TAG#v}" != '0.3.0-alpha.1' ]]; then
+            echo 'This workflow is currently configured only for v0.3.0-alpha.1.' >&2
             exit 1
           fi
           if [[ "$RELEASE_TAG" != "$CURRENT_REF_NAME" ]]; then
@@ -223,8 +223,8 @@ jobs:
           bash scripts/verify-apk.sh
           --apk app/build/outputs/apk/release/app-release.apk
           --expected-application-id io.github.dokdo2005.pocketphoto
-          --expected-version-name 0.2.0-alpha.2
-          --expected-version-code 3
+          --expected-version-name 0.3.0-alpha.1
+          --expected-version-code 4
           --expected-tag "$RELEASE_TAG"
           --expected-certificate-sha256 970656aa42132a5da6384ae4f31a65fb62d8db7cca9eb374df23b06947a6bc14
           --legacy-certificate-sha256 4ac91027afeb38b5fd1b799df2c2490ec8a36da4c067e33b15512d1485c98704
@@ -240,9 +240,9 @@ jobs:
           prerelease: true
           generate_release_notes: false
           body: |
-            Fixes paired printer discovery and verification-state loss, adds a consent-based one-step compatibility registration flow, persists per-printer evidence, and restores verified-printer selection and connection.
+            Adds a single-use, printer-and-image-bound print approval flow, an exclusive printer session, RFCOMM OBEX PUT transport integration, acknowledged-byte progress, cancellation and explicit unknown-outcome handling. The v0.2.0-alpha.2 registered-printer auto-selection and OPP/SPP auto-connect behavior is retained; existing local registration storage is unchanged.
 
-            The actual Bluetooth PUT path remains disabled. Printing has not been verified on a physical printer. A successful Bluetooth connection or virtual OBEX PUT test is not evidence of printing. This release is signed with the same pinned certificate as v0.2.0-alpha.1; an in-place update should be signature-compatible, but device installation has not been verified. Version 0.1.0-alpha.1 used a temporary Android Debug certificate, so uninstall and reinstall may still be required when upgrading directly from v0.1. Future releases must use the same fixed signing key.
+            Actual Bluetooth PUT is locked in release builds. Development and CI validation use virtual transports only. The one-time approval path rechecks the selected registered PD221 and prepared JPEG; no automatic retries occur, and OBEX acceptance is not physical print confirmation. Physical image transfer and photo output were not verified because printing media is unavailable. Existing registration data remains in the same private store and is not cleared. This release uses the same pinned certificate as v0.2.0-alpha.1 and v0.2.0-alpha.2; an in-place update is signature-compatible. Version 0.1.0-alpha.1 used a temporary Android Debug certificate, so uninstall and reinstall may still be required when upgrading directly from v0.1.
 
             APK SHA-256: `${{ steps.verify-release.outputs.apk_sha256 }}`
             Signing certificate SHA-256: `${{ steps.verify-release.outputs.certificate_sha256 }}`

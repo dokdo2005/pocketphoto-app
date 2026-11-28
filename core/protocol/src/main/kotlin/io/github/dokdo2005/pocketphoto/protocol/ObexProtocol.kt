@@ -141,6 +141,9 @@ class ObexPutSession(
         mimeType: String,
         cancelled: () -> Boolean = { Thread.currentThread().isInterrupted },
         onProgress: (Long, Long) -> Unit = { _, _ -> },
+        onObexConnected: (ObexProtocol.ConnectResponse) -> Unit = {},
+        onPutStarted: () -> Unit = {},
+        onDisconnectCompleted: () -> Unit = {},
     ): TransferResult {
         require(length in 0..0xFFFF_FFFFL) { "OBEX Length must fit an unsigned 32-bit field" }
         require(localMaxPacketSize in 255..ObexProtocol.ABSOLUTE_PACKET_LIMIT)
@@ -162,6 +165,7 @@ class ObexPutSession(
             runCatching { connection.close() }
             throw ProtocolException("OBEX CONNECT rejected with 0x${connect.code.toString(16)}")
         }
+        runCatching { onObexConnected(connectResponse) }
         val maxPacket = minOf(localMaxPacketSize, connectResponse.maxPacketSize, packetLimit)
         val connectionHeader = connectResponse.connectionId?.let(ObexProtocol::connectionIdHeader) ?: byteArrayOf()
         val firstCapacity = maxPacket - 3 - fixedHeaders.size - connectionHeader.size - 3
@@ -194,6 +198,7 @@ class ObexPutSession(
                 if (sent + count == length) {
                     if (input.read() >= 0) throw ProtocolException("Image stream contains more bytes than declared Length")
                     val payload = (if (first) fixedHeaders else byteArrayOf()) + connectionHeader + ObexProtocol.bodyHeader(body, endOfBody = true)
+                    onPutStarted()
                     val response = sendAndRead(connection, ObexProtocol.putPacket(final = true, payload), maxPacket, dataPacket = true)
                     if (response.code != ObexProtocol.SUCCESS) throw TransferRejectedException(response.code, "OBEX PUT rejected with 0x${response.code.toString(16)}")
                     sent += count
@@ -202,6 +207,7 @@ class ObexPutSession(
                 }
                 if (count == 0 && length != 0L) throw EOFException("Image stream ended before declared Length")
                 val payload = (if (first) fixedHeaders else byteArrayOf()) + connectionHeader + ObexProtocol.bodyHeader(body.copyOf(count), endOfBody = false)
+                if (first) onPutStarted()
                 val response = sendAndRead(connection, ObexProtocol.putPacket(final = false, payload), maxPacket, dataPacket = true)
                 if (response.code != ObexProtocol.CONTINUE) {
                     throw TransferRejectedException(response.code, "OBEX PUT chunk rejected with 0x${response.code.toString(16)}")
@@ -225,6 +231,7 @@ class ObexPutSession(
                 connection.output.write(disconnect)
                 connection.output.flush()
                 ObexProtocol.readPacket(connection.input, maxPacket)
+                onDisconnectCompleted()
             }
             runCatching { connection.close() }
         }

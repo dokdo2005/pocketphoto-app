@@ -50,3 +50,7 @@ JADX가 6개 오류를 보고한다. 주요 인쇄 메서드인 `BluetoothOppObe
 ## Phase 4/5/5.1 status
 
 The PD221 app-level measurement fixture is source-hash backed under `research/protocol/fixtures/observed/`. Protocol/service compatibility, exact model identity, and print validation are independent. The current app permits local photo preparation and preview; actual printer image transfer remains locked and unconnected. Virtual OBEX PUT tests do not establish physical print compatibility. Physical printing remains untested and Phase 2B-2 remains blocked while paper is unavailable. See the [image and printing guide](docs/print-mvp-guide.md) and `research/reports/phase5.1/` for current validation details.
+
+## Phase 5.3
+
+Phase 5.3 retains the v0.2.0-alpha.2 registered-printer auto-selection and OPP/SPP auto-connect path. Its single-use approval is bound to the verified printer and prepared JPEG digest, and both are rechecked before transfer. Release always locks live PUT; the default Debug build is locked unless explicitly built with `-PenableLiveBluetoothPut=true`. CI never enables live PUT and validates only virtual transports. OBEX transfer acceptance is separate from physical print confirmation. Phase 2B-2 remains blocked pending paper. See `research/reports/phase5.3/` and `docs/pd221-print-validation-guide.md`.
