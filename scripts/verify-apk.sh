@@ -3,8 +3,8 @@ set -euo pipefail
 
 apk=""
 expected_application_id="com.kimvuelle.media.pocketphoto"
-expected_version_name="0.5.0-alpha.3"
-expected_version_code="8"
+expected_version_name="0.5.0-alpha.4"
+expected_version_code="9"
 expected_tag=""
 expected_certificate_sha256="${RELEASE_CERT_SHA256:-}"
 release_build=false

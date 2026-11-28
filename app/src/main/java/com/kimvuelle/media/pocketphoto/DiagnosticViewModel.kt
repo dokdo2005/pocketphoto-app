@@ -102,6 +102,8 @@ data class DiagnosticUiState(
     val registrations: List<PrinterRegistration> = emptyList(),
     val nfcStatus: String = "Checking NFC support…",
     val nfcSupported: Boolean = false,
+    val nfcSystemEnabled: Boolean = false,
+    val nfcReaderActive: Boolean = false,
     val nfcPairingRequired: Boolean = false,
     val identification: PrinterIdentificationResult? = null,
     val preparedImage: PreparedImage? = null,
@@ -141,16 +143,25 @@ class DiagnosticViewModel(application: Application) : AndroidViewModel(applicati
     private var lastNfcAddress: String? = null
     private var lastNfcReadAt: Long = 0
 
-    fun setNfcReaderStatus(enabled: Boolean, supported: Boolean) {
-        mutableState.update { it.copy(nfcSupported = supported, nfcStatus = when {
-            !supported -> "NFC is not supported; Bluetooth remains available"
-            enabled -> "NFC reader ready while this app is open"
-            else -> "NFC is disabled; enable it in Android settings or continue with Bluetooth"
-        }) }
-        if (enabled) log(LogLevel.INFO, "NFC", "NFC_READER_ENABLED", validation = ValidationLevel.HARDWARE_VERIFIED.name)
+    fun setNfcReaderStatus(readerActive: Boolean, supported: Boolean, systemEnabled: Boolean) {
+        mutableState.update { it.copy(
+            nfcSupported = supported,
+            nfcSystemEnabled = systemEnabled,
+            nfcReaderActive = readerActive,
+            nfcStatus = when {
+                !supported -> "NFC is not supported; Bluetooth remains available"
+                !systemEnabled -> "NFC is disabled in Android settings; Bluetooth remains available"
+                readerActive -> "NFC reader ready; waiting for a printer tag"
+                else -> "NFC reader is paused; Bluetooth remains available"
+            },
+        ) }
+        if (readerActive) log(LogLevel.INFO, "NFC", "NFC_READER_ENABLED", validation = ValidationLevel.HARDWARE_VERIFIED.name)
     }
 
-    fun onNfcTagDetected() = log(LogLevel.INFO, "NFC", "NFC_TAG_DETECTED", validation = ValidationLevel.HARDWARE_VERIFIED.name)
+    fun onNfcTagDetected() {
+        mutableState.update { it.copy(nfcStatus = "NFC tag detected; reading tag data") }
+        log(LogLevel.INFO, "NFC", "NFC_TAG_DETECTED", validation = ValidationLevel.HARDWARE_VERIFIED.name)
+    }
 
     fun onNfcReadFailure() {
         mutableState.update { it.copy(nfcStatus = "Could not read this NFC tag; no connection was attempted") }

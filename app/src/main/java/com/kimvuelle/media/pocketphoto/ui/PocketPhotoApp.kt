@@ -46,6 +46,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.aspectRatio
@@ -64,6 +65,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.semantics.Role
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.DropdownMenu
@@ -226,9 +228,9 @@ fun PocketPhotoApp(
             )
             AppPage.PRINTERS -> PrinterPage(
                 Modifier.padding(padding), state = state, onSelect = viewModel::selectPrinter,
+                nfcEnabled = nfcEnabled,
                 onDefault = viewModel::setDefaultPrinter, onConnect = viewModel::connectSelectedPrinter,
                 onDisconnect = viewModel::disconnectPrinter, onBluetooth = onOpenBluetoothSettings,
-                onDiagnostics = { pageName = AppPage.DIAGNOSTICS.name },
                 onRename = viewModel::setSelectedPrinterCustomName,
                 onPairNfc = viewModel::pairNfcPrinter,
                 onRevalidate = { pageName = AppPage.DIAGNOSTICS.name },
@@ -338,7 +340,7 @@ private fun HomePage(
                         Text(stringResource(R.string.printer_status_title), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Text(if (targetName.startsWith("Pocket Photo ·")) stringResource(R.string.printer_not_registered) else targetName, style = MaterialTheme.typography.titleMedium)
                     }
-                    Text(connectionLabel, style = MaterialTheme.typography.labelLarge, color = if (connected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(connectionLabel, style = MaterialTheme.typography.labelLarge, color = connectionStatusColor(connected, state.activeConnectionStatus.startsWith("Connecting")))
                 }
             }
         }
@@ -370,12 +372,10 @@ private fun EditorPage(
 ) {
     var tool by rememberSaveable { mutableStateOf(EditTool.CROP.name) }
     val selectedTool = runCatching { EditTool.valueOf(tool) }.getOrDefault(EditTool.CROP)
-    Column(modifier.fillMaxSize()) {
-        Box(
-            Modifier.weight(1f).fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            val gestureModifier = Modifier.fillMaxHeight().aspectRatio(PhotoEditMath.PD221_PAPER_ASPECT)
+    Column(modifier.fillMaxSize().padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Box(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 8.dp).padding(top = 4.dp), contentAlignment = Alignment.Center) {
+            val outputAspect = bitmap?.takeUnless { it.isRecycled }?.let { it.width.toFloat() / it.height.toFloat() } ?: PhotoEditMath.PD221_PAPER_ASPECT
+            val gestureModifier = Modifier.fillMaxHeight().aspectRatio(outputAspect)
                 .clip(RoundedCornerShape(20.dp))
                 .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(20.dp))
                 .pointerInput(edit.zoom, edit.panX, edit.panY, selectedTool) {
@@ -392,23 +392,19 @@ private fun EditorPage(
             if (bitmap != null && !bitmap.isRecycled) Image(
                 bitmap.asImageBitmap(), stringResource(R.string.edit_photo), gestureModifier, contentScale = ContentScale.Fit,
             ) else Surface(gestureModifier, color = MaterialTheme.colorScheme.surfaceVariant) { }
-            Column(Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(stringResource(R.string.preview_crop_guide), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                if (rendering) Text(stringResource(R.string.rendering_preview), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
-            }
         }
-        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            ActionIconButton(R.drawable.ic_rotate, R.string.rotate_photo) { onChange(edit.copy(rotationQuarterTurns = edit.rotationQuarterTurns + 1)) }
-            ActionIconButton(R.drawable.ic_flip, R.string.flip) { onChange(edit.copy(flipHorizontal = !edit.flipHorizontal)) }
-            ActionIconButton(R.drawable.ic_flip_vertical, R.string.flip_vertical) { onChange(edit.copy(flipVertical = !edit.flipVertical)) }
-            Spacer(Modifier.width(8.dp))
-            listOf(EditTool.CROP to R.string.crop_tools, EditTool.BRIGHTNESS to R.string.brightness_adjust, EditTool.CONTRAST to R.string.contrast_adjust, EditTool.SATURATION to R.string.saturation_adjust).forEach { (value, label) ->
-                FilterChip(selectedTool == value, onClick = { tool = value.name }, label = { Text(stringResource(label)) }, leadingIcon = {
-                    if (value != EditTool.CROP) androidx.compose.material3.Icon(painterResource(when(value) { EditTool.BRIGHTNESS -> R.drawable.ic_brightness; EditTool.CONTRAST -> R.drawable.ic_contrast; EditTool.SATURATION -> R.drawable.ic_saturation; EditTool.CROP -> R.drawable.ic_crop }), null, Modifier.size(18.dp))
-                })
-            }
+        Text(stringResource(R.string.preview_crop_guide), Modifier.fillMaxWidth(), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+        if (rendering) Text(stringResource(R.string.rendering_preview), Modifier.fillMaxWidth(), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, textAlign = TextAlign.Center)
+        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+            EditorActionButton(R.drawable.ic_rotate, R.string.rotate_photo) { onChange(edit.copy(rotationQuarterTurns = edit.rotationQuarterTurns + 1)) }
+            EditorActionButton(R.drawable.ic_flip, R.string.flip) { onChange(edit.copy(flipHorizontal = !edit.flipHorizontal)) }
+            EditorActionButton(R.drawable.ic_flip_vertical, R.string.flip_vertical) { onChange(edit.copy(flipVertical = !edit.flipVertical)) }
+            EditorActionButton(R.drawable.ic_crop, R.string.crop_tools, selectedTool == EditTool.CROP) { tool = EditTool.CROP.name }
+            EditorActionButton(R.drawable.ic_brightness, R.string.brightness_adjust, selectedTool == EditTool.BRIGHTNESS) { tool = EditTool.BRIGHTNESS.name }
+            EditorActionButton(R.drawable.ic_contrast, R.string.contrast_adjust, selectedTool == EditTool.CONTRAST) { tool = EditTool.CONTRAST.name }
+            EditorActionButton(R.drawable.ic_saturation, R.string.saturation_adjust, selectedTool == EditTool.SATURATION) { tool = EditTool.SATURATION.name }
         }
-        Column(Modifier.fillMaxWidth().heightIn(min = 92.dp, max = 180.dp).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Column(Modifier.weight(0.62f).fillMaxWidth().heightIn(min = 76.dp).verticalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             when (selectedTool) {
                 EditTool.CROP -> {
                     FitModeSelector(edit.fitMode) { onChange(edit.copy(fitMode = it)) }
@@ -423,14 +419,19 @@ private fun EditorPage(
             }
             message?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         }
-        Button(onClick = onDone, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), enabled = !rendering && bitmap != null) { Text(stringResource(R.string.done)) }
+        Button(onClick = onDone, Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp), enabled = !rendering && bitmap != null) { Text(stringResource(R.string.done)) }
     }
 }
 
 @Composable
-private fun ActionIconButton(icon: Int, description: Int, onClick: () -> Unit) {
-    OutlinedButton(onClick = onClick, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 8.dp)) {
-        androidx.compose.material3.Icon(painterResource(icon), stringResource(description), Modifier.size(20.dp))
+private fun EditorActionButton(icon: Int, label: Int, selected: Boolean = false, onClick: () -> Unit) {
+    Column(
+        Modifier.width(68.dp).heightIn(min = 60.dp).clickable(onClick = onClick).padding(horizontal = 4.dp, vertical = 2.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        androidx.compose.material3.Icon(painterResource(icon), null, Modifier.size(24.dp), tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(stringResource(label), style = MaterialTheme.typography.labelSmall, maxLines = 2, textAlign = TextAlign.Center, color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
@@ -445,27 +446,28 @@ private fun SliderRow(label: String, value: Float, range: ClosedFloatingPointRan
 
 @Composable
 private fun FitModeSelector(mode: PhotoFitMode, onMode: (PhotoFitMode) -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         listOf(
             PhotoFitMode.FILL_PAPER to R.string.fill_paper,
             PhotoFitMode.FIT_FULL_IMAGE to R.string.fit_full,
             PhotoFitMode.ORIGINAL_ASPECT to R.string.original_ratio,
             PhotoFitMode.CUSTOM to R.string.custom_crop,
         ).forEach { (item, label) ->
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                RadioButton(selected = mode == item, onClick = { onMode(item) })
-                Text(stringResource(label))
-            }
+            FilterChip(
+                selected = mode == item,
+                onClick = { onMode(item) },
+                label = { Text(stringResource(label), maxLines = 1) },
+                leadingIcon = { androidx.compose.material3.Icon(painterResource(fitModeIcon(item)), null, Modifier.size(18.dp)) },
+            )
         }
     }
 }
 
-@Composable
-private fun EditSlider(label: String, value: Float, range: ClosedFloatingPointRange<Float>, onChange: (Float) -> Unit) {
-    Column {
-        Text("$label · ${"%.2f".format(value)}")
-        Slider(value = value, onValueChange = onChange, valueRange = range)
-    }
+private fun fitModeIcon(mode: PhotoFitMode): Int = when (mode) {
+    PhotoFitMode.FILL_PAPER -> R.drawable.ic_fit_paper
+    PhotoFitMode.FIT_FULL_IMAGE -> R.drawable.ic_fit_full
+    PhotoFitMode.ORIGINAL_ASPECT -> R.drawable.ic_fit_original
+    PhotoFitMode.CUSTOM -> R.drawable.ic_fit_custom
 }
 
 @Composable
@@ -530,8 +532,9 @@ private fun readableFileSize(bytes: Long): String = when {
 @Composable
 private fun PrinterPage(
     modifier: Modifier, state: com.kimvuelle.media.pocketphoto.DiagnosticUiState,
+    nfcEnabled: Boolean,
     onSelect: (String) -> Unit, onDefault: (String) -> Unit, onConnect: () -> Unit, onDisconnect: () -> Unit,
-    onBluetooth: () -> Unit, onDiagnostics: () -> Unit,
+    onBluetooth: () -> Unit,
     onRename: (String?) -> Unit, onUnregister: () -> Unit, onPairNfc: () -> Unit,
     onRevalidate: () -> Unit, onReadInfo: () -> Unit,
 ) {
@@ -573,12 +576,11 @@ private fun PrinterPage(
                         }
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("●", color = when { connected -> MaterialTheme.colorScheme.primary; connecting -> MaterialTheme.colorScheme.tertiary; else -> MaterialTheme.colorScheme.onSurfaceVariant })
+                        Text("●", color = connectionStatusColor(connected, connecting))
                         Spacer(Modifier.width(6.dp))
-                        Text(stringResource(if (connected) R.string.status_connected else if (connecting) R.string.status_connecting else R.string.status_disconnected), style = MaterialTheme.typography.labelLarge, color = when { connected -> MaterialTheme.colorScheme.primary; connecting -> MaterialTheme.colorScheme.tertiary; else -> MaterialTheme.colorScheme.onSurfaceVariant })
-                        Spacer(Modifier.weight(1f))
-                        Text(stringResource(R.string.last_connection, registration.lastConnectedAt?.let { DateFormat.getDateTimeInstance().format(Date(it)) } ?: stringResource(R.string.never_observed)), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(stringResource(if (connected) R.string.status_connected else if (connecting) R.string.status_connecting else R.string.status_disconnected), style = MaterialTheme.typography.labelLarge, color = connectionStatusColor(connected, connecting))
                     }
+                    Text(stringResource(R.string.last_connection, registration.lastConnectedAt?.let { DateFormat.getDateTimeInstance().format(Date(it)) } ?: stringResource(R.string.never_observed)), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     if (info != null) {
                         HorizontalDivider()
                         val observed = state.deviceInfoObservedAt?.let { DateFormat.getDateTimeInstance().format(Date(it)) } ?: stringResource(R.string.never_observed)
@@ -605,18 +607,20 @@ private fun PrinterPage(
             Text(stringResource(R.string.add_printer), style = MaterialTheme.typography.titleLarge)
             Card(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = { if (state.nfcPairingRequired) onPairNfc() }, Modifier.fillMaxWidth(), enabled = state.nfcPairingRequired && state.busyAction == null) {
-                        androidx.compose.material3.Icon(painterResource(R.drawable.ic_nfc), null, Modifier.size(20.dp)); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.connect_with_nfc))
+                    if (state.nfcPairingRequired) {
+                        OutlinedButton(onClick = onPairNfc, Modifier.fillMaxWidth(), enabled = state.busyAction == null) {
+                            androidx.compose.material3.Icon(painterResource(R.drawable.ic_bluetooth), null, Modifier.size(20.dp)); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.nfc_pair_action))
+                        }
                     }
-                    Text(stringResource(R.string.nfc_short_help), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        androidx.compose.material3.Icon(painterResource(R.drawable.ic_nfc), null, Modifier.size(24.dp), tint = MaterialTheme.colorScheme.primary)
+                        Text(localizedNfcStatus(state.nfcStatus, state.nfcSupported, state.nfcSystemEnabled, state.nfcReaderActive, nfcEnabled), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                     OutlinedButton(onClick = onBluetooth, Modifier.fillMaxWidth()) {
                         androidx.compose.material3.Icon(painterResource(R.drawable.ic_bluetooth), null, Modifier.size(20.dp)); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.connect_with_bluetooth))
                     }
-                    Text(localizedNfcStatus(state.nfcStatus), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
-            Spacer(Modifier.height(8.dp))
-            OutlinedButton(onClick = onDiagnostics, Modifier.fillMaxWidth()) { Text(stringResource(R.string.advanced_diagnostics)) }
         }
     }
     if (showRename) {
@@ -659,10 +663,10 @@ private fun SettingsPage(
         item { Text(stringResource(R.string.display_settings), style = MaterialTheme.typography.titleLarge) }
         item {
             SettingsCard {
-                SettingsToggleRow(R.string.system_theme, null, useSystemTheme, enabled = true) { onTheme(themeChoiceForToggles(it, darkTheme)) }
+                SettingsToggleRow(R.string.system_theme, R.drawable.ic_theme_system, useSystemTheme, enabled = true) { onTheme(themeChoiceForToggles(it, darkTheme)) }
                 HorizontalDivider()
                 SettingsToggleRow(
-                    label = if (darkTheme) R.string.dark_theme else R.string.light_theme,
+                    label = R.string.dark_mode,
                     icon = if (darkTheme) R.drawable.ic_moon else R.drawable.ic_sun,
                     checked = darkTheme,
                     enabled = !useSystemTheme,
@@ -702,8 +706,8 @@ private fun SettingsCard(content: @Composable ColumnScope.() -> Unit) {
 @Composable
 private fun SettingsListRow(icon: Int, label: Int, value: String?, onClick: () -> Unit) {
     Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable(onClick = onClick).padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-        androidx.compose.material3.Icon(painterResource(icon), null, Modifier.size(22.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-        Spacer(Modifier.width(14.dp))
+        androidx.compose.material3.Icon(painterResource(icon), null, Modifier.size(24.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        Spacer(Modifier.width(12.dp))
         Text(stringResource(label), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
         if (value != null) Text(value, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
     }
@@ -729,7 +733,9 @@ private fun SettingsToggleRow(
     onCheckedChange: (Boolean) -> Unit,
 ) {
     Row(
-        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable(enabled = enabled) { onCheckedChange(!checked) }.padding(horizontal = 4.dp),
+        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)
+            .toggleable(value = checked, enabled = enabled, role = Role.Switch, onValueChange = onCheckedChange)
+            .padding(horizontal = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (icon != null) {
@@ -737,7 +743,7 @@ private fun SettingsToggleRow(
             Spacer(Modifier.width(12.dp))
         }
         Text(stringResource(label), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, color = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f))
-        Switch(checked = checked, onCheckedChange = onCheckedChange, enabled = enabled)
+        Switch(checked = checked, onCheckedChange = null, enabled = enabled)
     }
 }
 
@@ -747,14 +753,25 @@ private fun InfoCard(label: String, value: String) {
 }
 
 @Composable
-private fun localizedNfcStatus(status: String): String = when {
-    status.contains("reader ready", true) -> stringResource(R.string.nfc_ready)
-    status.contains("not supported", true) -> stringResource(R.string.nfc_missing)
-    status.contains("NFC is disabled", true) || status.contains("NFC is off", true) -> stringResource(R.string.nfc_off)
+private fun localizedNfcStatus(status: String, supported: Boolean, systemEnabled: Boolean, readerActive: Boolean, preferenceEnabled: Boolean): String = when {
+    !supported -> stringResource(R.string.nfc_missing)
+    !systemEnabled -> stringResource(R.string.nfc_off)
+    !preferenceEnabled -> stringResource(R.string.nfc_app_paused)
     status.contains("already connected", true) -> stringResource(R.string.nfc_already_connected)
     status.contains("not paired", true) || status.contains("system confirmation", true) -> stringResource(R.string.nfc_pairing_needed)
+    status.contains("paired printer matched", true) || status.contains("pocket photo tag recognized", true) -> stringResource(R.string.nfc_tag_matched)
     status.contains("connecting over Bluetooth", true) -> stringResource(R.string.nfc_connecting)
-    status.contains("not a recognized Pocket Photo tag", true) -> stringResource(R.string.nfc_invalid)
-    status.contains("Could not read this NFC tag", true) -> stringResource(R.string.nfc_read_error)
-    else -> status
+    status.contains("invalid", true) || status.contains("not a recognized", true) -> stringResource(R.string.nfc_invalid)
+    status.contains("could not read", true) || status.contains("read this NFC", true) -> stringResource(R.string.nfc_read_error)
+    status.contains("tag detected", true) || status.contains("reading tag", true) -> stringResource(R.string.nfc_reading)
+    status.contains("waiting for", true) || readerActive -> stringResource(R.string.nfc_waiting)
+    status.contains("paused", true) -> stringResource(R.string.nfc_app_paused)
+    else -> stringResource(R.string.nfc_ready)
+}
+
+@Composable
+private fun connectionStatusColor(connected: Boolean, connecting: Boolean) = when {
+    connected -> MaterialTheme.colorScheme.primary
+    connecting -> MaterialTheme.colorScheme.tertiary
+    else -> MaterialTheme.colorScheme.error
 }

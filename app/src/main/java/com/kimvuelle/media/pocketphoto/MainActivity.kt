@@ -69,7 +69,7 @@ class MainActivity : ComponentActivity() {
         WindowCompat.setDecorFitsSystemWindows(window, false)
         viewModel = ViewModelProvider(this, ViewModelProvider.AndroidViewModelFactory.getInstance(application))[DiagnosticViewModel::class.java]
         nfcAdapter = NfcAdapter.getDefaultAdapter(this)
-        viewModel.setNfcReaderStatus(nfcAdapter?.isEnabled == true, nfcAdapter != null)
+        viewModel.setNfcReaderStatus(readerActive = false, supported = nfcAdapter != null, systemEnabled = nfcAdapter?.isEnabled == true)
         viewModel.setPermissionState(hasConnectPermission())
         themeChoice = runCatching { AppThemeChoice.valueOf(permissionPreferences().getString(KEY_THEME, "SYSTEM") ?: "SYSTEM") }.getOrDefault(AppThemeChoice.SYSTEM)
         nfcEnabled = permissionPreferences().getBoolean(KEY_NFC_ENABLED, true)
@@ -153,7 +153,7 @@ class MainActivity : ComponentActivity() {
                     false
                 }
             }.getOrDefault(false)
-            viewModel.setNfcReaderStatus(enabled, true)
+            viewModel.setNfcReaderStatus(enabled, true, adapter.isEnabled)
         }
     }
 

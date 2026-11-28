@@ -11,7 +11,7 @@ LG Pocket Photo PD221을 우선 지원하는 Android 사진 편집·인쇄 검�
 - 진단 앱: `app/`
 - 프로토콜 계층: `core/protocol/`
 - Bluetooth 계층: `core/bluetooth/`
-- 현재 버전: `0.5.0-alpha.3` (versionCode 8)
+- 현재 버전: `0.5.0-alpha.4` (versionCode 9)
 - 현재 패키지: `com.kimvuelle.media.pocketphoto`
 - NFC 근거/규칙: `research/protocol/spec/nfc.md`, NFC Tools 스크린샷 관찰이며 raw NDEF fixture가 아님
 - 분석 요약: `research/reports/SUMMARY.md`

@@ -116,8 +116,8 @@ jobs:
           bash scripts/verify-apk.sh
           --apk app/build/outputs/apk/debug/app-debug.apk
           --expected-application-id com.kimvuelle.media.pocketphoto
-          --expected-version-name 0.5.0-alpha.3
-          --expected-version-code 8
+          --expected-version-name 0.5.0-alpha.4
+          --expected-version-code 9
 
   publish-release:
     name: Publish signed release APK
@@ -178,8 +178,8 @@ jobs:
             echo 'Release tag must be a versioned alpha tag.' >&2
             exit 1
           fi
-          if [[ "${RELEASE_TAG#v}" != '0.5.0-alpha.3' ]]; then
-            echo 'This workflow is currently configured only for v0.5.0-alpha.3.' >&2
+          if [[ "${RELEASE_TAG#v}" != '0.5.0-alpha.4' ]]; then
+            echo 'This workflow is currently configured only for v0.5.0-alpha.4.' >&2
             exit 1
           fi
           if [[ "$RELEASE_TAG" != "$CURRENT_REF_NAME" ]]; then
@@ -228,8 +228,8 @@ jobs:
           bash scripts/verify-apk.sh
           --apk app/build/outputs/apk/release/app-release.apk
           --expected-application-id com.kimvuelle.media.pocketphoto
-          --expected-version-name 0.5.0-alpha.3
-          --expected-version-code 8
+          --expected-version-name 0.5.0-alpha.4
+          --expected-version-code 9
           --expected-tag "$RELEASE_TAG"
           --expected-certificate-sha256 970656aa42132a5da6384ae4f31a65fb62d8db7cca9eb374df23b06947a6bc14
           --legacy-certificate-sha256 4ac91027afeb38b5fd1b799df2c2490ec8a36da4c067e33b15512d1485c98704
@@ -245,7 +245,7 @@ jobs:
           prerelease: true
           generate_release_notes: false
           body: |
-            Improves the Korean/English photo-first UI with a compact printer dashboard, friendly status cards, NFC/Bluetooth add-printer actions, grouped settings, system theme-aware bars, a touch-based crop editor, and a detailed print preview. Existing filled/outlined Material 3 navigation icons, saved theme settings, non-destructive edits, printer management and registered-PD221 NFC selection are retained.
+            Refines the Korean/English Material 3 interface with a responsive photo editor, horizontal crop-mode controls, labeled edit actions, an exact-ratio JPEG edge preview, explicit NFC reader states, consistent connection status colors, and unified settings icons. Existing photo, printer, theme, language, registration and NFC preferences remain intact.
 
             Photo edits create a separate baseline JPEG while preserving the selected source; an unedited baseline JPEG keeps its original direct path. PS2203 50 × 76 mm is a preview ratio guide only; printable area and internal printer cropping are unverified. Paper inventory is not available: no verified remaining-sheet query or response field was found, so the app does not estimate or track sheets. Print count is a printer-reported count, not remaining paper.
 
@@ -256,6 +256,8 @@ jobs:
             v0.5.0-alpha.1 users can install this update in place and keep their existing theme, language, and printer registrations.
 
             v0.5.0-alpha.2 users can update in place. Bluetooth and NFC protocols are unchanged; release Bluetooth PUT remains locked, and no physical print is claimed as verified.
+
+            v0.5.0-alpha.3 users can update in place and retain printer registrations and settings. This release changes the editor and user interface only; Bluetooth/NFC protocol behavior is unchanged.
 
             APK SHA-256: `${{ steps.verify-release.outputs.apk_sha256 }}`
             Signing certificate SHA-256: `${{ steps.verify-release.outputs.certificate_sha256 }}`

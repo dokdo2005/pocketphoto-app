@@ -12,8 +12,8 @@ android {
         minSdk = libs.versions.min.sdk.get().toInt()
         targetSdk = libs.versions.compile.sdk.get().toInt()
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        versionCode = 8
-        versionName = "0.5.0-alpha.3"
+        versionCode = 9
+        versionName = "0.5.0-alpha.4"
     }
 
     signingConfigs {
