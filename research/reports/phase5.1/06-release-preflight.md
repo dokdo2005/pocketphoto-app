@@ -17,6 +17,14 @@
 - `RELEASE_CERT_SHA256` 누락, 잘못된 certificate pin, debuggable APK를 Release로 검증하는 세 조건을 각각 거부하는 것을 확인.
 - 로컬 Debug APK로 `assembleRelease`를 수행하지 않았다. 고정 keystore는 로컬에서 사용 가능하지 않으며 Release 키는 runner secrets로만 다룬다.
 
+## 최종 CI 결과
+
+- Workflow/verifier commit: `46f2e8c39edf9440dd1390e5692a6f1144a6bae9`.
+- [GitHub Actions run 46130577918](https://github.com/dokdo2005/pocketphoto-app/actions/runs/46130577918): 성공. 테스트 43개, Python 9개, Fixture 4개, lint 및 debug APK verification 통과.
+- CI debug APK SHA-256: `2365fc22c3d884e0029f9108680a3af5a1e6cb843b393d1cafdff743d31e7855`.
+- CI debug certificate SHA-256: `55a0e2663e88997cc419f7847de34f5fb707ac00f1523ceb5d6cc64555a13aec`.
+- Debug APK Manifest: applicationId `io.github.dokdo2005.pocketphoto`, versionName `0.2.0-alpha.1`, versionCode `2`.
+
 ## 배포 상태
 
 `v0.2.0-alpha.1` tag 및 Release는 존재하지 않는 것을 GitHub API에서 확인했다. GitHub secrets/variable 등록 여부는 조회할 수 없으므로 사용자의 확인이 필요하다. 네 secrets와 `RELEASE_CERT_SHA256`가 등록됐다는 확인 전에는 tag를 push하지 않는다. 확인 후 tag workflow가 테스트/lint/assembleRelease/검증을 모두 통과해야 Release 생성 단계로 진행한다.
