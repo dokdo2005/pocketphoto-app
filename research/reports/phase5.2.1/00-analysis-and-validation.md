@@ -31,8 +31,14 @@
 
 - 목표: `v0.2.0-alpha.2`, applicationId `io.github.dokdo2005.pocketphoto`, versionCode 3.
 - 고정 인증서 지문을 workflow에서 v0.2.0-alpha.1의 `970656aa42132a5da6384ae4f31a65fb62d8db7cca9eb374df23b06947a6bc14`와 직접 비교한다. Release APK도 같은 지문을 검증한다.
-- GitHub Actions/Release 결과: 로컬 검증 후 기록 예정.
-- Release URL / APK SHA-256 / Release commit: 배포 후 기록 예정.
+- Release commit: `e438d483db391a6cc8a40d9458a476e87bbc0d57`.
+- [GitHub Actions run 46134998401](https://github.com/dokdo2005/pocketphoto-app/actions/runs/46134998401): verify 및 publish job 성공. Tests: protocol 28, bluetooth 1, app 23 (52 total), Python 9, fixtures 4; Lint, debug assemble 및 debug APK manifest/signature validation 통과.
+- Release: https://github.com/dokdo2005/pocketphoto-app/releases/tag/v0.2.0-alpha.2
+- APK: https://github.com/dokdo2005/pocketphoto-app/releases/download/v0.2.0-alpha.2/app-release.apk
+- APK-VERIFICATION.txt: https://github.com/dokdo2005/pocketphoto-app/releases/download/v0.2.0-alpha.2/APK-VERIFICATION.txt
+- Release Manifest/tag/signature 검증: PASS. applicationId `io.github.dokdo2005.pocketphoto`, versionName `0.2.0-alpha.2`, versionCode `3`, releaseTag `v0.2.0-alpha.2`, debuggable `false`.
+- Release APK SHA-256: `a780cf0413ca73a27bfc1977a030d6b5780d4aab9b6430cdf578f678e8a27cc5`.
+- 서명 인증서 SHA-256: `970656aa42132a5da6384ae4f31a65fb62d8db7cca9eb374df23b06947a6bc14` (v0.2.0-alpha.1 pinned certificate와 일치).
 
 ## 사용자의 PD221 재검증 절차
 
