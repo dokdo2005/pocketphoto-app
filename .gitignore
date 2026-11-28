@@ -1,1 +1,24 @@
 .DS_Store
+
+# Original/proprietary APKs and generated reverse-engineering output
+original/*.apk
+research/decompiled/
+research/native/
+research/logs/
+research/tool-home/
+
+# Common temporary/build artifacts
+*.apks
+*.aab
+*.dex
+*.so
+*.log
+.idea/
+.gradle/
+build/
+local.properties
+# Phase 2 device captures can contain private identifiers and images.
+research/protocol/captures/raw/
+research/protocol/captures/**/*.btsnoop*
+research/protocol/captures/**/*.zip
+research/protocol/captures/**/*.pcap*

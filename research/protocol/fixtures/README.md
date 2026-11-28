@@ -1,0 +1,3 @@
+# Fixture conventions
+
+Each capture/fixture must carry a sidecar JSON with `evidence_level`, `source`, `captured_at` (or null), `device_model`, `firmware`, `transport`, `direction`, `sha256`, `privacy_reviewed`, and `notes`. Levels: `observed` (raw capture from named physical device/app with provenance), `inferred` (reconstructed from APK code), `synthetic` (generated for parser tests/spec examples). Never place personal photos, addresses, Bluetooth MACs, or firmware in source control. Redact identifiers and keep raw captures ignored/outside the repo until reviewed. An empty `observed/` means no hardware observation was made.

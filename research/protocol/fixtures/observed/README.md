@@ -1,0 +1,1 @@
+No observed captures yet. ADB daemon startup was denied by the managed environment; no connected phone/printer is confirmed. Add only privacy-reviewed, provenance-documented captures after hardware testing.

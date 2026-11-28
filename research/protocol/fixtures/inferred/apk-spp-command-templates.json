@@ -1,0 +1,20 @@
+{
+  "evidence_level": "inferred",
+  "source": "research/decompiled/jadx/sources/com/lge/media/lgpocketphoto/pocketphoto/DataParseHelper.java#getPocketPhotoApi",
+  "captured_at": null,
+  "device_model": null,
+  "firmware": null,
+  "transport": "Bluetooth Classic RFCOMM SPP",
+  "direction": "app-to-printer templates",
+  "sha256": null,
+  "privacy_reviewed": true,
+  "notes": "Byte templates reconstructed from decompiled APK code; not wire captures. Payload meanings beyond labels are unverified.",
+  "templates": [
+    {"id":1,"label":"get-device-info","hex":"55550000010055"},
+    {"id":2,"label":"get-image-info","hex":"55550000010155"},
+    {"id":4,"label":"cancel","hex":"5555000003SS55","parameter":"SS=cancel subcommand byte"},
+    {"id":5,"label":"upgrade-ready","hex":"5555000004SS55AABBCC","parameter":"SS plus three version bytes"},
+    {"id":6,"label":"bulk-transfer","hex":"5555000005SS55","parameter":"SS=subcommand"},
+    {"id":7,"label":"camera-shutter","hex":"55550000060055SS","parameter":"SS=shutter argument"}
+  ]
+}

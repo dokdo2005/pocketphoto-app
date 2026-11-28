@@ -1,0 +1,23 @@
+{
+  "evidence_level": "inferred",
+  "source": "DataParseHelper.getPocketPhotoApi(1), PocketPhotoManager.requestDeviceInfo, DeviceModel.parseByteData",
+  "captured_at": null,
+  "device_model": "PD221 (APK code path only; not observed hardware data)",
+  "firmware": null,
+  "transport": "Bluetooth Classic RFCOMM SPP UUID 00001101-0000-1000-8000-00805f9b34fb",
+  "direction": "app-to-printer request template and inferred reply field offsets",
+  "sha256": null,
+  "privacy_reviewed": true,
+  "notes": "No PD221 packet was captured. The APK builds this request; inferred 32-byte SPP write buffer. Response offsets are parser code only. Never treat this as observed fixture.",
+  "request_hex": "55550000010055",
+  "write_buffer_bytes": 32,
+  "response_fields": {
+    "7": "status/error code",
+    "8-9": "print count",
+    "10": "print mode",
+    "11": "battery byte",
+    "20-22": "firmware version components",
+    "29-30": "SPP max payload"
+  },
+  "status_code_3_label": "empty/no paper in shared app status map; PD221 response unverified"
+}

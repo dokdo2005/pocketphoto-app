@@ -1,0 +1,13 @@
+{
+  "evidence_level": "synthetic",
+  "source": "OBEX packet format example; no physical capture",
+  "captured_at": null,
+  "device_model": null,
+  "firmware": null,
+  "transport": "OBEX over RFCOMM (synthetic bytes only)",
+  "direction": "app-to-printer example",
+  "sha256": null,
+  "privacy_reviewed": true,
+  "notes": "CONNECT request; max packet 4096. Illustrative interoperability fixture, not LG printer observation.",
+  "hex": "80000710001000"
+}
