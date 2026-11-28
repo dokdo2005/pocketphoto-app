@@ -98,6 +98,7 @@ data class DiagnosticUiState(
     val cachedDeviceInfo: SppDeviceInfo? = null,
     val deviceInfoObservedAt: Long? = null,
     val deviceInfoIsCurrent: Boolean = false,
+    val deviceInfoPeerId: String? = null,
     val registrations: List<PrinterRegistration> = emptyList(),
     val nfcStatus: String = "Checking NFC support…",
     val nfcSupported: Boolean = false,
@@ -478,6 +479,11 @@ class DiagnosticViewModel(application: Application) : AndroidViewModel(applicati
                     mergeVerificationState(peerId, peerId, saved?.restoredIdentification(), observed) ?: observed
                 },
                 registrationComplete = registrations.registration(peerId)?.compatibility == CompatibilityState.PROTOCOL_VERIFIED,
+                cachedDeviceInfo = registrations.registration(peerId)?.evidenceHex
+                    ?.let { raw -> runCatching { SppDeviceInfoProtocol.parseDeviceInfo(raw.chunked(2).map { it.toInt(16).toByte() }.toByteArray()) }.getOrNull() },
+                deviceInfoPeerId = peerId,
+                deviceInfoObservedAt = registrations.registration(peerId)?.validatedAt,
+                deviceInfoIsCurrent = false,
                 discoveryStatus = if (registrations.registration(peerId)?.compatibility == CompatibilityState.PROTOCOL_VERIFIED) "Verified printer selected" else "Compatibility registration needed")
         }
     }
@@ -542,7 +548,7 @@ class DiagnosticViewModel(application: Application) : AndroidViewModel(applicati
             val observedServices = serviceIds + RfcommService.OPP.uuid + RfcommService.SPP.uuid
             val identification = PrinterIdentificationResult.fromEvidence(printer.name, observedServices, allExchanges, result.rawResponse, registrations.confirmedModel(printer.device.address))
             val observedAt = System.currentTimeMillis()
-            mutableState.update { it.copy(deviceInfo = result.deviceInfo.copy(maskedMac = "**:**:**:**:**:**", validationLevel = ValidationLevel.HARDWARE_VERIFIED), cachedDeviceInfo = result.deviceInfo, deviceInfoObservedAt = observedAt, deviceInfoIsCurrent = true, identification = identification) }
+            mutableState.update { it.copy(deviceInfo = result.deviceInfo.copy(maskedMac = "**:**:**:**:**:**", validationLevel = ValidationLevel.HARDWARE_VERIFIED), cachedDeviceInfo = result.deviceInfo, deviceInfoObservedAt = observedAt, deviceInfoIsCurrent = true, deviceInfoPeerId = printer.device.address, identification = identification) }
             if (identification.compatibility == CompatibilityState.PROTOCOL_VERIFIED) {
                 registrations.recordVerified(printer.device.address, printer.name, observedServices, result.rawResponse, registrations.confirmedModel(printer.device.address))
                 registrations.setLastPrinterId(printer.device.address)
@@ -604,6 +610,7 @@ class DiagnosticViewModel(application: Application) : AndroidViewModel(applicati
                 currentCoroutineContext().ensureActive()
                 if (generation != imageGeneration) { prepared.file.delete(); preview.recycle(); return@launch }
                 mutableState.update { it.copy(preparedImage = prepared, imagePreview = preview, imagePreparationMessage = null, photoEditState = PhotoEditState(), renderedPhotoEditState = PhotoEditState()) }
+                updatePhotoEditState(PhotoEditState())
             } catch (cancelled: CancellationException) {
                 prepared?.file?.delete()
                 if (basePreparedImage === prepared) basePreparedImage = null
@@ -642,7 +649,11 @@ class DiagnosticViewModel(application: Application) : AndroidViewModel(applicati
             try {
                 delay(160)
                 currentCoroutineContext().ensureActive()
-                if (normalized.isUnedited()) {
+                if (canReuseOriginalJpeg(
+                        normalized,
+                        base.route == ImageRoute.ORIGINAL_BASELINE_JPEG,
+                        ImageValidation.exifOrientation(base.file),
+                    )) {
                     val preview = withContext(Dispatchers.IO) {
                         ImagePreparation(getApplication<Application>().contentResolver, getApplication<Application>().cacheDir).createPreview(base.file)
                     } ?: throw IOException("Image preview could not be decoded")
@@ -900,10 +911,10 @@ class DiagnosticViewModel(application: Application) : AndroidViewModel(applicati
         val identity = PrinterIdentificationResult.fromEvidence(printer.name, services, oppOk && sppOk, rawInfo, model)
         if (identity.compatibility != CompatibilityState.PROTOCOL_VERIFIED) error("The printer protocol could not be verified")
         registrations.recordVerified(printer.device.address, printer.name, services, rawInfo, model)
-        mutableState.update { it.copy(registrations = registrations.registrations(), deviceInfoObservedAt = registrations.registration(printer.device.address)?.validatedAt, deviceInfoIsCurrent = true) }
+        mutableState.update { it.copy(registrations = registrations.registrations(), cachedDeviceInfo = info, deviceInfoPeerId = printer.device.address, deviceInfoObservedAt = registrations.registration(printer.device.address)?.validatedAt, deviceInfoIsCurrent = true) }
         registrations.setLastPrinterId(printer.device.address)
         mutableState.update { it.copy(
-            selectedPeerId = printer.device.address, identification = identity, deviceInfo = info,
+            selectedPeerId = printer.device.address, identification = identity, deviceInfo = info, deviceInfoPeerId = printer.device.address,
             oppConnected = true, sppConnected = true, obexResult = obexResult,
             registrationComplete = true, discoveryStatus = "Protocol verified; printer registered",
         ) }
@@ -918,7 +929,7 @@ class DiagnosticViewModel(application: Application) : AndroidViewModel(applicati
         allowAutoReconnect = false
         closeActiveConnections()
         registrations.removePrinter(id)
-        mutableState.update { it.copy(identification = null, registrationComplete = false, deviceInfo = null, cachedDeviceInfo = null, deviceInfoObservedAt = null, deviceInfoIsCurrent = false, registrations = registrations.registrations(), verifiedPeerIds = it.verifiedPeerIds - id, candidatePeerIds = it.candidatePeerIds - id, discoveryStatus = "Registration removed; Android Bluetooth pairing is unchanged") }
+        mutableState.update { it.copy(identification = null, registrationComplete = false, deviceInfo = null, cachedDeviceInfo = null, deviceInfoObservedAt = null, deviceInfoIsCurrent = false, deviceInfoPeerId = null, registrations = registrations.registrations(), verifiedPeerIds = it.verifiedPeerIds - id, candidatePeerIds = it.candidatePeerIds - id, discoveryStatus = "Registration removed; Android Bluetooth pairing is unchanged") }
         log(LogLevel.INFO, "registration", "Selected printer registration removed; Android pairing unchanged")
     }
     fun setDefaultPrinter(id: String) {

@@ -28,13 +28,17 @@ data class PhotoEditState(
         panY = panY.coerceIn(-1f, 1f),
     )
 
-    fun isUnedited(): Boolean = normalized() == PhotoEditState()
+    /** Direct source reuse is safe only for a neutral original-aspect edit. Fill/fit need new pixels. */
+    fun isUnedited(): Boolean = normalized() == PhotoEditState(fitMode = PhotoFitMode.ORIGINAL_ASPECT)
 }
 
 data class CropRect(val left: Float, val top: Float, val right: Float, val bottom: Float) {
     val width: Float get() = right - left
     val height: Float get() = bottom - top
 }
+
+fun canReuseOriginalJpeg(state: PhotoEditState, isBaselineJpeg: Boolean, exifOrientation: Int): Boolean =
+    state.isUnedited() && isBaselineJpeg && exifOrientation == 1
 
 object PhotoEditMath {
     const val PD221_PAPER_ASPECT = 50f / 76f
@@ -66,7 +70,7 @@ object PhotoEditMath {
         require(cropWidth > 0 && cropHeight > 0 && maxSide > 0)
         val aspect = when (fitMode) {
             PhotoFitMode.FILL_PAPER, PhotoFitMode.FIT_FULL_IMAGE, PhotoFitMode.CUSTOM -> PD221_PAPER_ASPECT
-            PhotoFitMode.FIT_FULL_IMAGE, PhotoFitMode.ORIGINAL_ASPECT -> cropWidth.toFloat() / cropHeight
+            PhotoFitMode.ORIGINAL_ASPECT -> cropWidth.toFloat() / cropHeight
         }
         val sourceLong = max(cropWidth, cropHeight).coerceAtMost(maxSide)
         return if (aspect < 1f) {

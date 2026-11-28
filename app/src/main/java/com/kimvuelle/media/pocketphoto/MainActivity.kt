@@ -8,14 +8,18 @@ import android.os.Build
 import android.os.Bundle
 import android.content.Context
 import android.content.res.Configuration
+import android.graphics.Color
 import android.nfc.NfcAdapter
 import android.nfc.Tag
 import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.runtime.SideEffect
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.lifecycle.ViewModelProvider
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import java.io.IOException
 import java.util.Locale
 import androidx.compose.runtime.mutableStateOf
@@ -62,6 +66,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        WindowCompat.setDecorFitsSystemWindows(window, false)
         viewModel = ViewModelProvider(this, ViewModelProvider.AndroidViewModelFactory.getInstance(application))[DiagnosticViewModel::class.java]
         nfcAdapter = NfcAdapter.getDefaultAdapter(this)
         viewModel.setNfcReaderStatus(nfcAdapter?.isEnabled == true, nfcAdapter != null)
@@ -69,8 +74,18 @@ class MainActivity : ComponentActivity() {
         themeChoice = runCatching { AppThemeChoice.valueOf(permissionPreferences().getString(KEY_THEME, "SYSTEM") ?: "SYSTEM") }.getOrDefault(AppThemeChoice.SYSTEM)
         nfcEnabled = permissionPreferences().getBoolean(KEY_NFC_ENABLED, true)
         setContent {
+            val darkTheme = when (themeChoice) { AppThemeChoice.SYSTEM -> isSystemInDarkTheme(); AppThemeChoice.LIGHT -> false; AppThemeChoice.DARK -> true }
+            SideEffect {
+                window.statusBarColor = Color.TRANSPARENT
+                window.navigationBarColor = Color.TRANSPARENT
+                if (Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = false
+                WindowInsetsControllerCompat(window, window.decorView).apply {
+                    isAppearanceLightStatusBars = !darkTheme
+                    isAppearanceLightNavigationBars = !darkTheme
+                }
+            }
             com.kimvuelle.media.pocketphoto.ui.PocketPhotoTheme(
-                darkTheme = when (themeChoice) { AppThemeChoice.SYSTEM -> isSystemInDarkTheme(); AppThemeChoice.LIGHT -> false; AppThemeChoice.DARK -> true },
+                darkTheme = darkTheme,
             ) {
                 com.kimvuelle.media.pocketphoto.ui.PocketPhotoApp(
                     viewModel = viewModel,
@@ -100,6 +115,7 @@ class MainActivity : ComponentActivity() {
                     themeChoice = themeChoice,
                     onThemeChange = { choice -> themeChoice = choice; permissionPreferences().edit().putString(KEY_THEME, choice.name).apply() },
                     nfcEnabled = nfcEnabled,
+                    currentLanguage = permissionPreferences().getString(KEY_LANGUAGE, "").orEmpty(),
                     onNfcChange = { enabled -> nfcEnabled = enabled; permissionPreferences().edit().putBoolean(KEY_NFC_ENABLED, enabled).apply(); refreshNfcReaderMode() },
                 )
             }
