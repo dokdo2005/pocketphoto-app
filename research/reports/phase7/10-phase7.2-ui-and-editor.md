@@ -23,7 +23,7 @@ Direct source JPEG reuse remains available for a baseline JPEG only when no pixe
 
 - JVM tests cover bounded crop geometry, 50:76 output sizing, the full-fit output ratio, and the strict source-JPEG reuse gate.
 - Android instrumentation tests were added for fill/full-fit output ratios and white margins, EXIF orientation, and rotate/flip/crop rendering. The test APK compiles locally; no Android device was attached to run instrumentation tests in this environment.
-- Local protocol Python tests and fixture validation are recorded in `05-test-results.md`; final build and APK verification results are recorded in `06-release-results.md` after release validation.
+- Local and GitHub verification results are recorded in `11-phase7.2-test-results.md`; signed Release details are recorded in `12-phase7.2-release-results.md`.
 
 ## Unverified
 
