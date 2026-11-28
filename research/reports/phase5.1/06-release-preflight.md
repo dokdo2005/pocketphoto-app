@@ -27,4 +27,14 @@
 
 ## 배포 상태
 
-`v0.2.0-alpha.1` tag 및 Release는 존재하지 않는 것을 GitHub API에서 확인했다. GitHub secrets/variable 등록 여부는 조회할 수 없으므로 사용자의 확인이 필요하다. 네 secrets와 `RELEASE_CERT_SHA256`가 등록됐다는 확인 전에는 tag를 push하지 않는다. 확인 후 tag workflow가 테스트/lint/assembleRelease/검증을 모두 통과해야 Release 생성 단계로 진행한다.
+사용자가 4개 고정 서명 secrets와 `RELEASE_CERT_SHA256` repository variable 등록을 확인한 뒤 `v0.2.0-alpha.1` tag를 push하고 tag workflow_dispatch를 실행했다. [Run 46131768781](https://github.com/dokdo2005/pocketphoto-app/actions/runs/46131768781)이 테스트, lint, debug APK 검증, signed release APK 빌드, manifest/tag/certificate pin 검증 및 Release 게시까지 성공했다.
+
+- 검증 및 배포 대상 commit: `7f80bdadc13cf0ced6638d5be95c5c0320efdd3e`.
+- Release: https://github.com/dokdo2005/pocketphoto-app/releases/tag/v0.2.0-alpha.1
+- APK asset: https://github.com/dokdo2005/pocketphoto-app/releases/download/v0.2.0-alpha.1/app-release.apk
+- APK-VERIFICATION.txt: https://github.com/dokdo2005/pocketphoto-app/releases/download/v0.2.0-alpha.1/APK-VERIFICATION.txt
+- Release APK SHA-256: `a0ffeba12c48d2d3704f0ea582472448946ab08f062f3a5d9597b0921191e02e`.
+- Signing certificate SHA-256: `970656aa42132a5da6384ae4f31a65fb62d8db7cca9eb374df23b06947a6bc14`.
+- APK manifest/tag/signature 검증: 통과. `io.github.dokdo2005.pocketphoto`, version `0.2.0-alpha.1` (code 2), tag 일치, pinned certificate 일치, debuggable=false.
+
+v0.1.0-alpha.1은 임시 Debug 인증서로 서명됐으므로 이번 고정 키 Release로 업데이트할 때 앱 제거 및 재설치가 필요할 수 있다. 실제 Bluetooth PUT과 사진 출력은 비활성화/미검증 상태다. 이메일 전송과 별도 Actions Artifact 업로드는 수행하지 않는다.

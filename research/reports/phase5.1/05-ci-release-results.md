@@ -22,7 +22,15 @@
 - CI 테스트 수: protocol 28, bluetooth 1, app 14 — 총 43개, 실패/오류/skip 0.
 - CI APK SHA-256: `b449874d0c7f3f54718d5f3b8d6f4b129e122d12048b583d4a9a60d581261b39`.
 - 이전 구현 CI runner Debug 인증서 SHA-256: `de4f9adfa94db9f8f1ce5ef0cc781caeda5703c431acc33341a86d096a758634`. 최종 workflow CI runner Debug 인증서 SHA-256: `55a0e2663e88997cc419f7847de34f5fb707ac00f1523ceb5d6cc64555a13aec`.
-- 두 Run 모두 main push라 Release job은 skip됐다. 최종 workflow CI debug APK SHA-256은 `2365fc22c3d884e0029f9108680a3af5a1e6cb843b393d1cafdff743d31e7855`. APK는 Actions artifact로 보존되지 않았으며, Release APK 다운로드 경로는 아직 없다. 로컬 APK는 `app/build/outputs/apk/debug/app-debug.apk`에 있다.
-- workflow에는 이메일 전송 및 임의 보고서 artifact 정책이 없다.
+- Tag workflow_dispatch 실행: [run 46131768781](https://github.com/dokdo2005/pocketphoto-app/actions/runs/46131768781) — 성공. `Verify Android app` 및 `Publish signed release APK` 모두 성공.
+- CI 테스트 수: protocol 28, bluetooth 1, app 14 — 총 43개, 실패/오류/skip 0. Python protocol tools 9개 및 fixture 4개 통과. Android Lint 성공(오류 0, 경고 내용은 Lint 보고서 참조). Debug APK 빌드와 Manifest/서명 검증 성공.
+- Release tag 대상 commit: `7f80bdadc13cf0ced6638d5be95c5c0320efdd3e`.
+- Release URL: https://github.com/dokdo2005/pocketphoto-app/releases/tag/v0.2.0-alpha.1
+- APK: https://github.com/dokdo2005/pocketphoto-app/releases/download/v0.2.0-alpha.1/app-release.apk
+- Verification report: https://github.com/dokdo2005/pocketphoto-app/releases/download/v0.2.0-alpha.1/APK-VERIFICATION.txt
+- Release APK SHA-256: `a0ffeba12c48d2d3704f0ea582472448946ab08f062f3a5d9597b0921191e02e`.
+- Release signing certificate SHA-256: `970656aa42132a5da6384ae4f31a65fb62d8db7cca9eb374df23b06947a6bc14` (repository variable pin matched).
+- Release Manifest/version/tag verification passed: applicationId `io.github.dokdo2005.pocketphoto`, versionName `0.2.0-alpha.1`, versionCode `2`, expected tag `v0.2.0-alpha.1`; signed, non-debuggable APK.
+- workflow에는 이메일 전송 및 별도 Actions Artifact 업로드가 없다. APK와 검증 기록은 GitHub Release assets에 게시됐다.
 
-`v0.2.0-alpha.1` Release는 네 개의 고정 서명 secrets와 `RELEASE_CERT_SHA256` repository variable을 등록한 뒤 tag를 만들어 배포할 수 있다. 등록 여부는 도구에서 확인할 수 없으므로 아직 tag를 만들지 않았다. Release workflow는 manifest/version/tag를 비교하고 debuggable APK, 기존 Release 덮어쓰기, pin과 다른 인증서를 거부한다. Release에는 서명된 APK, verification report, APK SHA 및 certificate SHA-256, 변경과 하드웨어 미검증 범위를 포함한다. 별도 Actions Artifact 업로드는 없다.
+v0.1.0-alpha.1은 임시 Debug 인증서로 서명되어 있어 이번 고정 서명 Release 설치 시 앱 제거 후 재설치가 필요할 수 있다. 실제 Bluetooth PUT 및 실기기 출력은 수행하지 않았고 검증되지 않았다.
