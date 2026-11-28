@@ -6,6 +6,8 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.content.Context
+import android.content.res.Configuration
 import android.nfc.NfcAdapter
 import android.nfc.Tag
 import android.provider.Settings
@@ -15,6 +17,12 @@ import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.lifecycle.ViewModelProvider
 import java.io.IOException
+import java.util.Locale
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.foundation.isSystemInDarkTheme
+import com.kimvuelle.media.pocketphoto.ui.AppThemeChoice
 
 class MainActivity : ComponentActivity() {
     private lateinit var viewModel: DiagnosticViewModel
@@ -22,6 +30,19 @@ class MainActivity : ComponentActivity() {
     private val nfcTagReader = com.kimvuelle.media.pocketphoto.nfc.NfcTagReader()
     private var exportJsonPending = true
     private var pendingExportContent: String? = null
+    private var themeChoice by mutableStateOf(AppThemeChoice.SYSTEM)
+    private var nfcEnabled by mutableStateOf(true)
+
+    override fun attachBaseContext(newBase: Context) {
+        val tag = newBase.getSharedPreferences(PREFERENCES, MODE_PRIVATE).getString(KEY_LANGUAGE, "").orEmpty()
+        if (tag.isBlank()) {
+            super.attachBaseContext(newBase)
+        } else {
+            val configuration = Configuration(newBase.resources.configuration)
+            configuration.setLocale(Locale.forLanguageTag(tag))
+            super.attachBaseContext(newBase.createConfigurationContext(configuration))
+        }
+    }
 
     private val scanPermissionLauncher = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { }
     private val permissionLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -45,9 +66,13 @@ class MainActivity : ComponentActivity() {
         nfcAdapter = NfcAdapter.getDefaultAdapter(this)
         viewModel.setNfcReaderStatus(nfcAdapter?.isEnabled == true, nfcAdapter != null)
         viewModel.setPermissionState(hasConnectPermission())
+        themeChoice = runCatching { AppThemeChoice.valueOf(permissionPreferences().getString(KEY_THEME, "SYSTEM") ?: "SYSTEM") }.getOrDefault(AppThemeChoice.SYSTEM)
+        nfcEnabled = permissionPreferences().getBoolean(KEY_NFC_ENABLED, true)
         setContent {
-            com.kimvuelle.media.pocketphoto.ui.PocketPhotoTheme {
-                com.kimvuelle.media.pocketphoto.ui.DiagnosticScreen(
+            com.kimvuelle.media.pocketphoto.ui.PocketPhotoTheme(
+                darkTheme = when (themeChoice) { AppThemeChoice.SYSTEM -> isSystemInDarkTheme(); AppThemeChoice.LIGHT -> false; AppThemeChoice.DARK -> true },
+            ) {
+                com.kimvuelle.media.pocketphoto.ui.PocketPhotoApp(
                     viewModel = viewModel,
                     onRequestPermission = {
                         if (Build.VERSION.SDK_INT < 31) {
@@ -63,13 +88,19 @@ class MainActivity : ComponentActivity() {
                         }
                     },
                     onEnableBluetooth = { enableBluetoothLauncher.launch(Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE)) },
+                    onPickImage = { imagePicker.launch(androidx.activity.result.PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                    onOpenBluetoothSettings = { startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS)) },
                     onRequestScanPermission = {
                         if (Build.VERSION.SDK_INT >= 31) scanPermissionLauncher.launch(arrayOf(Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_CONNECT))
                         else scanPermissionLauncher.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION))
                     },
-                    onPickImage = { imagePicker.launch(androidx.activity.result.PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
                     onExportJson = { exportJsonPending = true; pendingExportContent = viewModel.exportJson(); createJsonDocumentLauncher.launch(DiagnosticExporter.suggestedBaseName() + ".json") },
                     onExportText = { exportJsonPending = false; pendingExportContent = viewModel.exportText(); createTextDocumentLauncher.launch(DiagnosticExporter.suggestedBaseName() + ".txt") },
+                    onChangeLanguage = { tag -> permissionPreferences().edit().putString(KEY_LANGUAGE, tag).apply(); recreate() },
+                    themeChoice = themeChoice,
+                    onThemeChange = { choice -> themeChoice = choice; permissionPreferences().edit().putString(KEY_THEME, choice.name).apply() },
+                    nfcEnabled = nfcEnabled,
+                    onNfcChange = { enabled -> nfcEnabled = enabled; permissionPreferences().edit().putBoolean(KEY_NFC_ENABLED, enabled).apply(); refreshNfcReaderMode() },
                 )
             }
         }
@@ -83,10 +114,14 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         if (::viewModel.isInitialized) viewModel.setPermissionState(hasConnectPermission())
+        refreshNfcReaderMode()
+    }
+
+    private fun refreshNfcReaderMode() {
         val adapter = nfcAdapter
         if (adapter != null) {
             val enabled = runCatching {
-                if (adapter.isEnabled) {
+                if (nfcEnabled && adapter.isEnabled) {
                     adapter.enableReaderMode(this, { tag: Tag ->
                         viewModel.onNfcTagDetected()
                         try {
@@ -97,7 +132,10 @@ class MainActivity : ComponentActivity() {
                         }
                     }, NfcAdapter.FLAG_READER_NFC_A or NfcAdapter.FLAG_READER_NFC_B or NfcAdapter.FLAG_READER_NFC_F or NfcAdapter.FLAG_READER_NFC_V, null)
                     true
-                } else false
+                } else {
+                    adapter.disableReaderMode(this)
+                    false
+                }
             }.getOrDefault(false)
             viewModel.setNfcReaderStatus(enabled, true)
         }
@@ -129,5 +167,8 @@ class MainActivity : ComponentActivity() {
     private companion object {
         const val PREFERENCES = "pocketphoto-permissions"
         const val KEY_PERMISSION_REQUESTED = "bluetooth-connect-requested"
+        const val KEY_LANGUAGE = "app-language"
+        const val KEY_THEME = "app-theme"
+        const val KEY_NFC_ENABLED = "app-nfc-enabled"
     }
 }

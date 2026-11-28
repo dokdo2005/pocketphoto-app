@@ -111,8 +111,8 @@ jobs:
           bash scripts/verify-apk.sh
           --apk app/build/outputs/apk/debug/app-debug.apk
           --expected-application-id com.kimvuelle.media.pocketphoto
-          --expected-version-name 0.4.0-alpha.1
-          --expected-version-code 5
+          --expected-version-name 0.5.0-alpha.1
+          --expected-version-code 6
 
   publish-release:
     name: Publish signed release APK
@@ -173,8 +173,8 @@ jobs:
             echo 'Release tag must be a versioned alpha tag.' >&2
             exit 1
           fi
-          if [[ "${RELEASE_TAG#v}" != '0.4.0-alpha.1' ]]; then
-            echo 'This workflow is currently configured only for v0.4.0-alpha.1.' >&2
+          if [[ "${RELEASE_TAG#v}" != '0.5.0-alpha.1' ]]; then
+            echo 'This workflow is currently configured only for v0.5.0-alpha.1.' >&2
             exit 1
           fi
           if [[ "$RELEASE_TAG" != "$CURRENT_REF_NAME" ]]; then
@@ -223,8 +223,8 @@ jobs:
           bash scripts/verify-apk.sh
           --apk app/build/outputs/apk/release/app-release.apk
           --expected-application-id com.kimvuelle.media.pocketphoto
-          --expected-version-name 0.4.0-alpha.1
-          --expected-version-code 5
+          --expected-version-name 0.5.0-alpha.1
+          --expected-version-code 6
           --expected-tag "$RELEASE_TAG"
           --expected-certificate-sha256 970656aa42132a5da6384ae4f31a65fb62d8db7cca9eb374df23b06947a6bc14
           --legacy-certificate-sha256 4ac91027afeb38b5fd1b799df2c2490ec8a36da4c067e33b15512d1485c98704
@@ -236,13 +236,17 @@ jobs:
           token: ${{ secrets.GITHUB_TOKEN }}
           tag_name: ${{ inputs.release_tag || github.ref_name }}
           target_commitish: ${{ github.sha }}
-          name: Pocket Photo Diagnostic Signed Release ${{ inputs.release_tag || github.ref_name }}
+          name: Pocket Photo ${{ inputs.release_tag || github.ref_name }}
           prerelease: true
           generate_release_notes: false
           body: |
-            Adds printer information and registration management, one-time user-approved read-only SPP device-info refresh, cached-versus-current data labels, raw battery reporting, APK-derived status labels, and foreground NFC tag recognition/pairing for PD221. The application ID changed from io.github.dokdo2005.pocketphoto to com.kimvuelle.media.pocketphoto. Android installs it as a separate app; existing app-private registrations cannot be transferred and must be created again. System Bluetooth pairing may remain.
+            Adds a photo-first Korean/English Compose UI, non-destructive photo edits (crop, rotate, flip, brightness, contrast and saturation), print preview, printer management, and NFC selection for a registered PD221. The user-provided Android 17 diagnostic log confirmed NFC tag address matching to the registered printer and duplicate-connect avoidance, plus fresh SDP, OPP/SPP and OBEX CONNECT/DISCONNECT. NFC pairing of a new printer and connections to unconnected printers remain unverified.
 
-            Device-info refresh sends only the existing read-only request after one explicit user approval; there is no polling or automatic retry. Battery is presented as a raw value because its physical unit is unverified. Status 0 reports no error and does not establish paper presence or print readiness. NFC requires an exact original-app URI plus a valid address text record, and only selects/pairs through Android system approval; it does not verify a device or print. Actual Bluetooth PUT remains locked and physical printing and NFC hardware matching are unverified. This release uses the same pinned certificate as prior Releases. The package ID changed, so this is a separate app: v0.3 app data/registrations do not transfer; register the printer again. The old app can remain installed and Android system pairing may persist. Version 0.1.0-alpha.1 also used a temporary Debug certificate.
+            Photo edits create a separate baseline JPEG while preserving the selected source; an unedited baseline JPEG keeps its original direct path. PS2203 50 × 76 mm is a preview ratio guide only; printable area and internal printer cropping are unverified. Paper inventory is not available: no verified remaining-sheet query or response field was found, so the app does not estimate or track sheets. Print count is a printer-reported count, not remaining paper.
+
+            Read-only device-info refresh still sends one existing SPP request only after explicit approval. Battery remains a raw value with unverified units. Status 0 means no error was reported and does not prove paper presence or readiness. NFC does not authenticate or verify a printer and never starts a print. Release Bluetooth PUT remains locked; this build does not send an image to a printer. Transfer acceptance is not a physical-print result. The fixed release signing certificate remains unchanged.
+
+            v0.4.0-alpha.1 users can update this package and retain the app's existing local printer registrations. Installations from v0.3.0-alpha.1 used another application ID and cannot transfer their private app data; re-register the printer if upgrading directly from that older package.
 
             APK SHA-256: `${{ steps.verify-release.outputs.apk_sha256 }}`
             Signing certificate SHA-256: `${{ steps.verify-release.outputs.certificate_sha256 }}`

@@ -37,6 +37,7 @@ import com.kimvuelle.media.pocketphoto.protocol.PrintResult
 import java.security.MessageDigest
 import java.text.SimpleDateFormat
 import java.io.IOException
+import java.io.File
 import java.util.Date
 import java.util.Locale
 import kotlinx.coroutines.CancellationException
@@ -47,6 +48,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
@@ -104,6 +106,9 @@ data class DiagnosticUiState(
     val preparedImage: PreparedImage? = null,
     val imagePreview: Bitmap? = null,
     val imagePreparationMessage: String? = null,
+    val photoEditState: PhotoEditState = PhotoEditState(),
+    val renderedPhotoEditState: PhotoEditState = PhotoEditState(),
+    val isRenderingEdit: Boolean = false,
     val printJob: PrintJob = PrintJob(),
     val printProgressBytes: Long = 0,
     val printTotalBytes: Long = 0,
@@ -124,6 +129,7 @@ class DiagnosticViewModel(application: Application) : AndroidViewModel(applicati
     val logs: StateFlow<List<DiagnosticLog>> = mutableLogs.asStateFlow()
     private var actionJob: Job? = null
     private var imageJob: Job? = null
+    private var basePreparedImage: PreparedImage? = null
     private var imageGeneration = 0L
     private var isForeground = false
     private var allowAutoReconnect = true
@@ -140,25 +146,26 @@ class DiagnosticViewModel(application: Application) : AndroidViewModel(applicati
             enabled -> "NFC reader ready while this app is open"
             else -> "NFC is disabled; enable it in Android settings or continue with Bluetooth"
         }) }
-        if (enabled) log(LogLevel.INFO, "NFC", "NFC_READER_ENABLED")
+        if (enabled) log(LogLevel.INFO, "NFC", "NFC_READER_ENABLED", validation = ValidationLevel.HARDWARE_VERIFIED.name)
     }
 
-    fun onNfcTagDetected() = log(LogLevel.INFO, "NFC", "NFC_TAG_DETECTED")
+    fun onNfcTagDetected() = log(LogLevel.INFO, "NFC", "NFC_TAG_DETECTED", validation = ValidationLevel.HARDWARE_VERIFIED.name)
 
     fun onNfcReadFailure() {
         mutableState.update { it.copy(nfcStatus = "Could not read this NFC tag; no connection was attempted") }
-        log(LogLevel.WARNING, "NFC", "NFC_READ_FAILED")
+        log(LogLevel.WARNING, "NFC", "NFC_READ_FAILED", validation = ValidationLevel.HARDWARE_VERIFIED.name)
     }
 
     fun onNfcRecordsRead(records: List<NdefRecordData>) {
-        log(LogLevel.SUCCESS, "NFC", "NFC_NDEF_READ_SUCCEEDED recordCount=${records.size}")
+        val hardwareValidation = ValidationLevel.HARDWARE_VERIFIED.name
+        log(LogLevel.SUCCESS, "NFC", "NFC_NDEF_READ_SUCCEEDED recordCount=${records.size}", validation = hardwareValidation)
         val identity = PocketPhotoNfcParser.parse(records).getOrElse {
             pendingNfcAddress = null
             mutableState.update { state -> state.copy(nfcStatus = "This is not a recognized Pocket Photo tag", nfcPairingRequired = false) }
             log(LogLevel.WARNING, "NFC", "NFC_INVALID_TAG reason=${it.message ?: "invalid NDEF"}")
             return
         }
-        log(LogLevel.SUCCESS, "NFC", "NFC_POCKET_PHOTO_TAG_MATCHED")
+        log(LogLevel.SUCCESS, "NFC", "NFC_POCKET_PHOTO_TAG_MATCHED", validation = hardwareValidation)
         val address = identity.bluetoothAddress
         if (!BluetoothAdapter.checkBluetoothAddress(address)) {
             pendingNfcAddress = null
@@ -169,7 +176,7 @@ class DiagnosticViewModel(application: Application) : AndroidViewModel(applicati
         val now = System.currentTimeMillis()
         if (address == lastNfcAddress && now - lastNfcReadAt < NFC_DUPLICATE_WINDOW_MS) {
             mutableState.update { it.copy(nfcStatus = "Repeated NFC scan ignored") }
-            log(LogLevel.INFO, "NFC", "NFC_DUPLICATE_IGNORED")
+            log(LogLevel.INFO, "NFC", "NFC_DUPLICATE_IGNORED", validation = hardwareValidation)
             return
         }
         if (mutableState.value.busyAction != null || mutableState.value.printJob.state in setOf(PrintJobState.CONNECTING, PrintJobState.OPENING_OBEX_SESSION, PrintJobState.TRANSFERRING)) {
@@ -179,7 +186,7 @@ class DiagnosticViewModel(application: Application) : AndroidViewModel(applicati
         }
         lastNfcAddress = address
         lastNfcReadAt = now
-        log(LogLevel.SUCCESS, "NFC", "NFC_ADDRESS_PARSED")
+        log(LogLevel.SUCCESS, "NFC", "NFC_ADDRESS_PARSED", validation = hardwareValidation)
         val record = registrations.registration(address)
         val action = NfcPrinterConnectionCoordinator.decide(
             address = address,
@@ -203,13 +210,13 @@ class DiagnosticViewModel(application: Application) : AndroidViewModel(applicati
         }
         val alreadyConnected = action == NfcPrinterAction.ALREADY_CONNECTED
         if (address != mutableState.value.selectedPeerId) selectPrinter(address)
-        log(LogLevel.SUCCESS, "NFC", "NFC_REGISTERED_PRINTER_MATCHED")
+        log(LogLevel.SUCCESS, "NFC", "NFC_REGISTERED_PRINTER_MATCHED", validation = hardwareValidation)
         if (alreadyConnected) {
             mutableState.update { it.copy(nfcStatus = "Registered printer matched and already connected") }
-            log(LogLevel.INFO, "NFC", "NFC_DUPLICATE_IGNORED already connected")
+            log(LogLevel.INFO, "NFC", "NFC_DUPLICATE_IGNORED already connected", validation = hardwareValidation)
         } else {
             mutableState.update { it.copy(nfcStatus = "Registered verified printer matched; connecting over Bluetooth") }
-            log(LogLevel.INFO, "NFC", "NFC_CONNECTION_REQUESTED")
+            log(LogLevel.INFO, "NFC", "NFC_CONNECTION_REQUESTED", validation = hardwareValidation)
             connectSelectedPrinter()
         }
     }
@@ -439,6 +446,14 @@ class DiagnosticViewModel(application: Application) : AndroidViewModel(applicati
         if (wasConnected) log(LogLevel.INFO, "connection", "CONNECTION_CLOSED; sockets released")
     }
 
+    private fun retirePreview(bitmap: Bitmap?) {
+        if (bitmap == null || bitmap.isRecycled) return
+        viewModelScope.launch {
+            delay(250)
+            if (mutableState.value.imagePreview !== bitmap && !bitmap.isRecycled) bitmap.recycle()
+        }
+    }
+
     fun searchNewDevices() = runAction("Bluetooth search") {
         mutableState.update { it.copy(searching = true, discoveredDevices = emptyList()) }
         try {
@@ -554,6 +569,7 @@ class DiagnosticViewModel(application: Application) : AndroidViewModel(applicati
         val active = actionJob
         active?.cancel()
         imageJob?.cancel()
+        mutableState.update { it.copy(photoEditState = it.renderedPhotoEditState, isRenderingEdit = false) }
         closeActiveConnections()
         if (active != null) log(LogLevel.INFO, "session", "Diagnostic stopped; active socket closure requested")
     }
@@ -565,8 +581,12 @@ class DiagnosticViewModel(application: Application) : AndroidViewModel(applicati
         imageJob?.cancel()
         val oldState = mutableState.value
         val previous = oldState.preparedImage?.file
-        mutableState.update { it.copy(preparedImage = null, imagePreview = null, imagePreparationMessage = "Preparing image…") }
-        previous?.delete()
+        val oldBase = basePreparedImage?.file
+        retirePreview(oldState.imagePreview)
+        mutableState.update { it.copy(preparedImage = null, imagePreview = null, imagePreparationMessage = "Preparing image…", photoEditState = PhotoEditState(), renderedPhotoEditState = PhotoEditState(), isRenderingEdit = false) }
+        previous?.takeIf { it != oldBase }?.delete()
+        oldBase?.delete()
+        basePreparedImage = null
         imageJob = viewModelScope.launch {
             var prepared: PreparedImage? = null
             try {
@@ -577,18 +597,21 @@ class DiagnosticViewModel(application: Application) : AndroidViewModel(applicati
                 }
                 currentCoroutineContext().ensureActive()
                 if (generation != imageGeneration) { prepared.file.delete(); return@launch }
+                basePreparedImage = prepared
                 val preview = withContext(Dispatchers.IO) {
                     ImagePreparation(getApplication<Application>().contentResolver, getApplication<Application>().cacheDir).createPreview(prepared.file)
                 } ?: throw IOException("Image preview could not be decoded")
                 currentCoroutineContext().ensureActive()
                 if (generation != imageGeneration) { prepared.file.delete(); preview.recycle(); return@launch }
-                mutableState.update { it.copy(preparedImage = prepared, imagePreview = preview, imagePreparationMessage = null) }
+                mutableState.update { it.copy(preparedImage = prepared, imagePreview = preview, imagePreparationMessage = null, photoEditState = PhotoEditState(), renderedPhotoEditState = PhotoEditState()) }
             } catch (cancelled: CancellationException) {
                 prepared?.file?.delete()
+                if (basePreparedImage === prepared) basePreparedImage = null
                 throw cancelled
             } catch (failure: Throwable) {
                 prepared?.file?.delete()
-                if (generation == imageGeneration) mutableState.update { it.copy(preparedImage = null, imagePreview = null, imagePreparationMessage = failure.message ?: "Image preparation failed") }
+                if (basePreparedImage === prepared) basePreparedImage = null
+                if (generation == imageGeneration) mutableState.update { it.copy(preparedImage = null, imagePreview = null, photoEditState = PhotoEditState(), renderedPhotoEditState = PhotoEditState(), imagePreparationMessage = failure.message ?: "Image preparation failed") }
             }
         }
     }
@@ -597,8 +620,62 @@ class DiagnosticViewModel(application: Application) : AndroidViewModel(applicati
         if (mutableState.value.busyAction == "Print") return
         imageGeneration += 1
         imageJob?.cancel()
-        mutableState.value.preparedImage?.file?.delete()
-        mutableState.update { it.copy(preparedImage = null, imagePreview = null, imagePreparationMessage = null) }
+        val current = mutableState.value.preparedImage?.file
+        retirePreview(mutableState.value.imagePreview)
+        basePreparedImage?.file?.delete()
+        current?.takeIf { it != basePreparedImage?.file }?.delete()
+        basePreparedImage = null
+        mutableState.update { it.copy(preparedImage = null, imagePreview = null, imagePreparationMessage = null, photoEditState = PhotoEditState(), renderedPhotoEditState = PhotoEditState(), isRenderingEdit = false) }
+    }
+
+    fun updatePhotoEditState(editState: PhotoEditState) {
+        if (mutableState.value.busyAction == "Print") return
+        val base = basePreparedImage ?: return
+        val normalized = editState.normalized()
+        imageGeneration += 1
+        val generation = imageGeneration
+        imageJob?.cancel()
+        val previous = mutableState.value.preparedImage?.file
+        mutableState.update { it.copy(photoEditState = normalized, isRenderingEdit = true, imagePreparationMessage = null) }
+        imageJob = viewModelScope.launch {
+            var generated: PreparedImage? = null
+            try {
+                delay(160)
+                currentCoroutineContext().ensureActive()
+                if (normalized.isUnedited()) {
+                    val preview = withContext(Dispatchers.IO) {
+                        ImagePreparation(getApplication<Application>().contentResolver, getApplication<Application>().cacheDir).createPreview(base.file)
+                    } ?: throw IOException("Image preview could not be decoded")
+                    if (generation != imageGeneration) { preview.recycle(); return@launch }
+                    retirePreview(mutableState.value.imagePreview)
+                    mutableState.update { it.copy(preparedImage = base, imagePreview = preview, photoEditState = normalized, renderedPhotoEditState = normalized, isRenderingEdit = false, imagePreparationMessage = null) }
+                    previous?.takeIf { it != base.file }?.delete()
+                    return@launch
+                }
+                generated = withContext(Dispatchers.IO) {
+                    val out = File.createTempFile("pocket-photo-edited-", ".jpg", getApplication<Application>().cacheDir)
+                    try {
+                        val (width, height) = PhotoImageRenderer.render(base.file, out, normalized)
+                        currentCoroutineContext().ensureActive()
+                        PreparedImage(out, "pocket-photo-edited.jpg", width, height, ImageRoute.CONVERTED_TO_JPEG)
+                    } catch (failure: Throwable) { out.delete(); throw failure }
+                }
+                currentCoroutineContext().ensureActive()
+                val preview = withContext(Dispatchers.IO) {
+                    ImagePreparation(getApplication<Application>().contentResolver, getApplication<Application>().cacheDir).createPreview(generated.file)
+                } ?: throw IOException("Edited preview could not be decoded")
+                if (generation != imageGeneration) { generated.file.delete(); preview.recycle(); return@launch }
+                retirePreview(mutableState.value.imagePreview)
+                mutableState.update { it.copy(preparedImage = generated, imagePreview = preview, photoEditState = normalized, renderedPhotoEditState = normalized, isRenderingEdit = false, imagePreparationMessage = null) }
+                previous?.takeIf { it != base.file && it != generated.file }?.delete()
+            } catch (cancelled: CancellationException) {
+                generated?.file?.delete()
+                throw cancelled
+            } catch (failure: Throwable) {
+                generated?.file?.delete()
+                if (generation == imageGeneration) mutableState.update { it.copy(photoEditState = it.renderedPhotoEditState, isRenderingEdit = false, imagePreparationMessage = failure.message ?: "Photo edit could not be rendered") }
+            }
+        }
     }
 
     /** Invoked only by the explicit confirmation dialog. Approval is one-shot and bound to this printer and JPEG digest. */
@@ -749,6 +826,9 @@ class DiagnosticViewModel(application: Application) : AndroidViewModel(applicati
         imageJob?.cancel()
         closeActiveConnections()
         mutableState.value.preparedImage?.file?.delete()
+        mutableState.value.imagePreview?.takeUnless { it.isRecycled }?.recycle()
+        basePreparedImage?.file?.takeIf { it != mutableState.value.preparedImage?.file }?.delete()
+        basePreparedImage = null
         super.onCleared()
     }
 

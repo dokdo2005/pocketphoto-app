@@ -31,7 +31,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -258,7 +257,6 @@ fun DiagnosticScreen(
                 state.imagePreparationMessage?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                 state.preparedImage?.let { image ->
                     state.imagePreview?.let { preview ->
-                        DisposableEffect(preview) { onDispose { if (!preview.isRecycled) preview.recycle() } }
                         Image(preview.asImageBitmap(), "Selected photo preview", Modifier.size(220.dp), contentScale = ContentScale.Fit)
                     }
                     ValueLine("Prepared route", image.route.name)

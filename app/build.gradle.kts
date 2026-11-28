@@ -11,8 +11,8 @@ android {
         applicationId = "com.kimvuelle.media.pocketphoto"
         minSdk = libs.versions.min.sdk.get().toInt()
         targetSdk = libs.versions.compile.sdk.get().toInt()
-        versionCode = 5
-        versionName = "0.4.0-alpha.1"
+        versionCode = 6
+        versionName = "0.5.0-alpha.1"
     }
 
     signingConfigs {
@@ -42,6 +42,7 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     packaging { resources.excludes += "/META-INF/{AL2.0,LGPL2.1}" }
+    bundle { language { enableSplit = false } }
 }
 
 dependencies {

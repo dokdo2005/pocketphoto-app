@@ -1,6 +1,6 @@
 # LG Pocket Photo 현대화 프로젝트
 
-LG Pocket Photo PD221을 우선 지원하기 위한 Android 진단·프린터 관리 앱 및 프로토콜 분석 프로젝트다. 현재 applicationId는 `com.kimvuelle.media.pocketphoto`이며 원본 LG 앱과 별도 패키지다. 앱은 사용자 승인형 읽기 전용 SPP device-info 조회, 등록 프린터 관리, foreground NFC 기반 PD221 주소 매칭과 Bluetooth 연결, 이미지 준비 기능을 제공한다. Release에서 실제 Bluetooth PUT은 잠겨 있고 물리적 사진 출력 및 NFC 주소 매칭은 미검증이다.
+LG Pocket Photo PD221을 우선 지원하는 Android 사진 편집·인쇄 검토 앱 및 프로토콜 분석 프로젝트다. 현재 applicationId는 `com.kimvuelle.media.pocketphoto`이며 원본 LG 앱과 별도 패키지다. 앱은 사진 선택, 비파괴 crop/회전/반전/밝기·대비·채도 편집, 인쇄 미리보기, 등록 프린터 관리, NFC 연결, 고급 Bluetooth 진단을 제공한다. Release에서 실제 Bluetooth PUT은 잠겨 있고 물리적 사진 출력은 미검증이다. 사용자 제공 PD221 로그에서는 등록 프린터 NFC 주소 매칭 및 중복 연결 방지가 실기기에서 관측됐다.
 
 ## 주요 결과
 
@@ -11,7 +11,7 @@ LG Pocket Photo PD221을 우선 지원하기 위한 Android 진단·프린터 �
 - 진단 앱: `app/`
 - 프로토콜 계층: `core/protocol/`
 - Bluetooth 계층: `core/bluetooth/`
-- 현재 버전: `0.4.0-alpha.1` (versionCode 5)
+- 현재 버전: `0.5.0-alpha.1` (versionCode 6)
 - 현재 패키지: `com.kimvuelle.media.pocketphoto`
 - NFC 근거/규칙: `research/protocol/spec/nfc.md`, NFC Tools 스크린샷 관찰이며 raw NDEF fixture가 아님
 - 분석 요약: `research/reports/SUMMARY.md`
@@ -28,7 +28,7 @@ python3 -m unittest discover -s research/protocol/tools/tests -v
 
 Debug APK: `app/build/outputs/apk/debug/app-debug.apk`.
 
-앱 진단은 사용자가 Android 스마트폰에서 수행한다. Bluetooth 연결 또는 OBEX 세션 성공은 인쇄 성공을 뜻하지 않는다. 이번 버전은 실제 인쇄를 구현하지 않는다.
+앱의 실제 printer PUT은 Release에서 계속 잠겨 있다. Bluetooth 연결, OBEX 연결 또는 전송 수락은 물리적 사진 출력 성공을 뜻하지 않는다. 사진 편집은 별도의 baseline JPEG를 만들며, 편집하지 않은 baseline JPEG는 직접 경로를 보존한다. PS2203 50×76mm는 미리보기 비율 가이드다. 용지 잔량은 장치에서 조회할 근거가 없어 추정/관리하지 않는다.
 
 ## Release
 
@@ -61,3 +61,7 @@ Phase 5.3 retains the v0.2.0-alpha.2 registered-printer auto-selection and OPP/S
 ## Phase 6
 
 Phase 6 adds per-printer current/cache-aware information, registration controls, conservative raw battery/status display, and foreground NFC scan/selection. Package identity changed from `io.github.dokdo2005.pocketphoto` to `com.kimvuelle.media.pocketphoto`; Android treats v0.4 as a separate app and cannot automatically transfer prior app registrations. NFC does not authenticate the printer or trigger printing. See `research/reports/phase6/`, `research/protocol/spec/nfc.md`, `docs/printer-management-guide.md` and `docs/nfc-guide.md`.
+
+## Phase 7
+
+Phase 7 adds the user photo flow and editor, English/Korean interface, theme selection, print preview, and user-facing printer management. The latest on-device report confirmed matching the PD221 NFC address to its saved registration and avoided opening a duplicate connection; new-device pairing and reconnecting a disconnected printer remain unverified. The editor keeps the source image intact and produces a separate baseline JPEG when edits are applied. Paper inventory is not supported or estimated. Actual output remains unverified and Release PUT remains locked. See `research/reports/phase7/`, `docs/user-guide.md` and `research/reports/phase7/07-paper-inventory-analysis.md`.
