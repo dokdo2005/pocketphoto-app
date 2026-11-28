@@ -19,4 +19,9 @@ Lint warnings are existing newer-dependency advisories and UseKtx suggestions; t
 
 ## Hosted CI
 
-Pending push of the verified source/tag. Record the actual Actions URL and hosted build/test output here after completion. The signed Release workflow must independently verify tag/version/manifest and the pinned fixed-certificate fingerprint before publication.
+Both hosted runs completed successfully on commit `a234e0b8c37d1e804de433a2f3b9fc82feb20107`:
+
+- Main push CI: [Run 46139744689](https://github.com/dokdo2005/pocketphoto-app/actions/runs/46139744689) — Python tests, fixtures, all three JVM/Android test modules, Android Lint, Debug APK assembly and APK verification passed.
+- Tag/release CI: [Run 46140073335](https://github.com/dokdo2005/pocketphoto-app/actions/runs/46140073335) — the same verify job passed, fixed signing configuration and pinned certificate matched, signed Release APK assembled and verified, then prerelease publication succeeded.
+
+Hosted test XML counts correspond to the locally summarized modules above: core:protocol 32, core:bluetooth 1, app 24, all with zero failures/errors/skips. Python tests 9 and fixture validation 4 also passed. Hosted lint and Debug/Release build steps succeeded. The Release verifier confirmed tag/version agreement, applicationId, `debuggable=false`, and signer SHA-256 `970656aa42132a5da6384ae4f31a65fb62d8db7cca9eb374df23b06947a6bc14`.

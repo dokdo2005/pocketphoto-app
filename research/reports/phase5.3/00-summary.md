@@ -19,4 +19,4 @@ v0.3.0-alpha.1에 PD221 대상 RFCOMM OBEX PUT 경로, 승인 1회성 처리, �
 
 ## 산출물 상태
 
-빌드/테스트 및 Release 정보는 `05-test-results.md`, `06-release-results.md`에 기록한다. Phase 2B-2는 용지 확보 전까지 BLOCKED다. Phase 6/7은 수행하지 않는다.
+최종 커밋 `a234e0b8c37d1e804de433a2f3b9fc82feb20107`, Main CI Run [46139744689](https://github.com/dokdo2005/pocketphoto-app/actions/runs/46139744689), Tag/Release Run [46140073335](https://github.com/dokdo2005/pocketphoto-app/actions/runs/46140073335). Release [v0.3.0-alpha.1](https://github.com/dokdo2005/pocketphoto-app/releases/tag/v0.3.0-alpha.1) 게시 완료. 테스트/Release 세부 정보는 `05-test-results.md`, `06-release-results.md` 참조. Phase 2B-2는 용지 확보 전까지 BLOCKED다. Phase 6/7은 수행하지 않는다.
