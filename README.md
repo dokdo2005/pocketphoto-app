@@ -27,16 +27,9 @@ Debug APK: `app/build/outputs/apk/debug/app-debug.apk`.
 
 앱 진단은 사용자가 Android 스마트폰에서 수행한다. Bluetooth 연결 또는 OBEX 세션 성공은 인쇄 성공을 뜻하지 않는다. 이번 버전은 실제 인쇄를 구현하지 않는다.
 
-## Release 및 CI 이메일
+## Release
 
-`v*` 태그를 push하면 unit tests, Android Lint, APK 빌드와 manifest/signature 검증이 성공한 뒤 GitHub Release에 디버그 APK와 `APK-VERIFICATION.txt`를 올린다. 예:
-
-```bash
-git tag v0.1.0-alpha.1
-git push origin v0.1.0-alpha.1
-```
-
-CI 결과를 메일로 받으려면 저장소 Actions variable `PHASE3_REPORT_EMAIL_ENABLED`를 `true`로 설정하고, `REPORTS_EMAIL_USERNAME` 및 `REPORTS_EMAIL_APP_PASSWORD` secrets를 추가한다. Gmail은 일반 계정 비밀번호 대신 2단계 인증용 App Password를 사용한다. 이메일은 선택 기능이며 전송 실패나 미설정은 테스트/Release 게시를 실패 처리하지 않는다. Pull request에서는 이메일을 보내지 않는다.
+`v*` 태그를 push하면 검증 workflow가 실행된다. 배포 job은 저장소 Actions secrets에 등록된 지속 서명 키만 사용하며, 키가 없으면 배포를 실패 처리한다. Debug APK는 개발용이며 Release APK의 업데이트 키로 사용하지 않는다. 키 등록 절차는 [서명 가이드](docs/signing-guide.md)를 참고한다. 이메일 알림이나 보고서 전송은 workflow에 포함하지 않는다.
 
 ## APK 분석 재현
 
@@ -54,6 +47,6 @@ JADX가 6개 오류를 보고한다. 주요 인쇄 메서드인 `BluetoothOppObe
 
 `research/reports/00-environment.md`부터 `09-risk-register.md`까지 Phase 1 보고서가 있고, `research/reports/phase2/`와 `phase3/`에 다음 단계 기록을 둔다.
 
-## Phase 4/5 status
+## Phase 4/5/5.1 status
 
-The PD221 app-level measurement fixture is source-hash backed under `research/protocol/fixtures/observed/`. Protocol/service compatibility, exact model identity, and print validation are independent. The current app permits local photo preparation and preview; actual printer image transfer remains locked and unconnected. Virtual OBEX PUT tests do not establish physical print compatibility. Physical printing remains untested and Phase 2B-2 remains blocked while paper is unavailable.
+The PD221 app-level measurement fixture is source-hash backed under `research/protocol/fixtures/observed/`. Protocol/service compatibility, exact model identity, and print validation are independent. The current app permits local photo preparation and preview; actual printer image transfer remains locked and unconnected. Virtual OBEX PUT tests do not establish physical print compatibility. Physical printing remains untested and Phase 2B-2 remains blocked while paper is unavailable. See the [image and printing guide](docs/print-mvp-guide.md) and `research/reports/phase5.1/` for current validation details.

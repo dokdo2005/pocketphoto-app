@@ -20,6 +20,7 @@ import io.github.dokdo2005.pocketphoto.protocol.SppDeviceInfoProtocol
 import io.github.dokdo2005.pocketphoto.protocol.SequentialConnectionResult
 import io.github.dokdo2005.pocketphoto.protocol.ValidationLevel
 import java.text.SimpleDateFormat
+import java.io.IOException
 import java.util.Date
 import java.util.Locale
 import kotlinx.coroutines.CancellationException
@@ -32,6 +33,9 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
 
 enum class LogLevel { INFO, SUCCESS, WARNING, ERROR }
 
@@ -85,12 +89,20 @@ class DiagnosticViewModel(application: Application) : AndroidViewModel(applicati
     val logs: StateFlow<List<DiagnosticLog>> = mutableLogs.asStateFlow()
     private var actionJob: Job? = null
     private var imageJob: Job? = null
+    private var imageGeneration = 0L
+    private var isForeground = false
+    private var allowAutoReconnect = true
     private var activeOpp: BluetoothSocketConnection? = null
     private var activeSpp: BluetoothSocketConnection? = null
 
     fun setPermissionState(granted: Boolean) {
+        isForeground = true
+        allowAutoReconnect = granted
         mutableState.update { it.copy(permissionGranted = granted, permissionMessage = if (granted) null else "Nearby devices permission is required") }
-        if (granted) refreshPairedDevices()
+        if (granted) refreshPairedDevices() else {
+            actionJob?.cancel()
+            closeActiveConnections()
+        }
     }
 
     fun refreshPairedDevices() = runAction("Refresh") {
@@ -104,6 +116,7 @@ class DiagnosticViewModel(application: Application) : AndroidViewModel(applicati
         }
         val devices = bluetooth.pairedDevices()
         val last = registrations.lastPrinterId()
+        if (last != null && devices.none { it.device.address == last }) registrations.removePrinter(last)
         val selected = last?.takeIf { id -> devices.any { it.device.address == id } }
             ?: mutableState.value.selectedPeerId?.takeIf { id -> devices.any { it.device.address == id } }
             ?: devices.firstOrNull()?.device?.address
@@ -140,6 +153,12 @@ class DiagnosticViewModel(application: Application) : AndroidViewModel(applicati
             activeSpp = spp
             registrations.setLastPrinterId(printer.device.address)
             mutableState.update { it.copy(activeConnectionStatus = "Connected on OPP and SPP; no protocol command sent") }
+        } catch (cancelled: CancellationException) {
+            runCatching { spp?.close() }
+            runCatching { opp?.close() }
+            activeOpp = null
+            activeSpp = null
+            throw cancelled
         } catch (failure: Throwable) {
             runCatching { spp?.close() }
             runCatching { opp?.close() }
@@ -169,10 +188,13 @@ class DiagnosticViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
-    fun selectPrinter(peerId: String) = mutableState.update { current ->
-        val printer = current.printers.firstOrNull { it.device.address == peerId }
-        current.copy(selectedPeerId = peerId, sdpUuids = null, sdpNote = null, oppConnected = null, sppConnected = null, sequentialResult = null, obexResult = null, deviceInfo = null,
-            identification = printer?.let { PrinterIdentificationResult.fromEvidence(it.name, it.cachedServiceUuids, false, null, registrations.confirmedModel(peerId)) })
+    fun selectPrinter(peerId: String) {
+        if (mutableState.value.selectedPeerId != peerId) closeActiveConnections()
+        mutableState.update { current ->
+            val printer = current.printers.firstOrNull { it.device.address == peerId }
+            current.copy(selectedPeerId = peerId, sdpUuids = null, sdpNote = null, oppConnected = null, sppConnected = null, sequentialResult = null, obexResult = null, deviceInfo = null,
+                identification = printer?.let { PrinterIdentificationResult.fromEvidence(it.name, it.cachedServiceUuids, false, null, registrations.confirmedModel(peerId)) })
+        }
     }
 
     fun querySdp() = withSelected("SDP") { printer ->
@@ -234,7 +256,14 @@ class DiagnosticViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
+    fun onBackground() {
+        isForeground = false
+        stopDiagnostic()
+    }
+
     fun stopDiagnostic() {
+        allowAutoReconnect = false
+        imageGeneration += 1
         val active = actionJob
         active?.cancel()
         imageJob?.cancel()
@@ -243,39 +272,52 @@ class DiagnosticViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     fun prepareImage(uri: Uri) {
+        imageGeneration += 1
+        val generation = imageGeneration
         imageJob?.cancel()
         val oldState = mutableState.value
         val previous = oldState.preparedImage?.file
-        oldState.imagePreview?.recycle()
         mutableState.update { it.copy(preparedImage = null, imagePreview = null, imagePreparationMessage = "Preparing image…") }
         previous?.delete()
         imageJob = viewModelScope.launch {
+            var prepared: PreparedImage? = null
             try {
-                val prepared = withContext(Dispatchers.IO) { ImagePreparation(getApplication<Application>().contentResolver, getApplication<Application>().cacheDir).prepare(uri) }
-                val bitmap = withContext(Dispatchers.IO) {
-                    val options = BitmapFactory.Options().apply { inSampleSize = 4 }
-                    BitmapFactory.decodeFile(prepared.file.absolutePath, options)
+                val job = currentCoroutineContext()[Job]
+                prepared = withContext(Dispatchers.IO) {
+                    ImagePreparation(getApplication<Application>().contentResolver, getApplication<Application>().cacheDir)
+                        .prepare(uri) { !job!!.isActive }
                 }
-                mutableState.update { it.copy(preparedImage = prepared, imagePreview = bitmap, imagePreparationMessage = null) }
+                currentCoroutineContext().ensureActive()
+                if (generation != imageGeneration) { prepared.file.delete(); return@launch }
+                val preview = withContext(Dispatchers.IO) {
+                    ImagePreparation(getApplication<Application>().contentResolver, getApplication<Application>().cacheDir).createPreview(prepared.file)
+                } ?: throw IOException("Image preview could not be decoded")
+                currentCoroutineContext().ensureActive()
+                if (generation != imageGeneration) { prepared.file.delete(); preview.recycle(); return@launch }
+                mutableState.update { it.copy(preparedImage = prepared, imagePreview = preview, imagePreparationMessage = null) }
             } catch (cancelled: CancellationException) {
+                prepared?.file?.delete()
                 throw cancelled
             } catch (failure: Throwable) {
-                mutableState.update { it.copy(preparedImage = null, imagePreview = null, imagePreparationMessage = failure.message ?: "Image preparation failed") }
+                prepared?.file?.delete()
+                if (generation == imageGeneration) mutableState.update { it.copy(preparedImage = null, imagePreview = null, imagePreparationMessage = failure.message ?: "Image preparation failed") }
             }
         }
     }
 
     fun clearPreparedImage() {
+        imageGeneration += 1
         imageJob?.cancel()
         mutableState.value.preparedImage?.file?.delete()
-        mutableState.value.imagePreview?.recycle()
         mutableState.update { it.copy(preparedImage = null, imagePreview = null, imagePreparationMessage = null) }
     }
 
     override fun onCleared() {
+        imageGeneration += 1
+        actionJob?.cancel()
         imageJob?.cancel()
+        closeActiveConnections()
         mutableState.value.preparedImage?.file?.delete()
-        mutableState.value.imagePreview?.recycle()
         super.onCleared()
     }
 
@@ -287,12 +329,19 @@ class DiagnosticViewModel(application: Application) : AndroidViewModel(applicati
         val verified = mutableState.value.sequentialResult?.let { it.oppConnected && it.sppConnected } == true && mutableState.value.obexResult?.let { it.connectResponseCode == 0xA0 && it.disconnectResponseCode == 0xA0 } == true
         mutableState.update { it.copy(identification = PrinterIdentificationResult.fromEvidence(printer.name, ids, verified, null, userConfirmedModel = "PD221")) }
     }
-    fun forgetPrinters() { registrations.clear(); mutableState.update { it.copy(identification = null) } }
+    fun forgetPrinters() { allowAutoReconnect = false; closeActiveConnections(); registrations.clear(); mutableState.update { it.copy(identification = null) } }
     fun exportJson(): String = DiagnosticExporter.toJson(mutableState.value, mutableLogs.value)
     fun exportText(): String = DiagnosticExporter.toText(mutableState.value, mutableLogs.value)
 
     private fun withSelected(action: String, block: suspend (PairedPrinter) -> Unit) = runAction(action) {
-        block(mutableState.value.selectedPrinter ?: error("Select a paired device first"))
+        val printer = mutableState.value.selectedPrinter ?: error("Select a paired device first")
+        val resumeAutoSession = activeOpp != null || activeSpp != null
+        closeActiveConnections()
+        try {
+            block(printer)
+        } finally {
+            if (resumeAutoSession && isForeground && allowAutoReconnect && printer.device.address == registrations.lastPrinterId()) connectSavedPrinter(printer)
+        }
     }
 
     private fun runAction(action: String, block: suspend () -> Unit) {

@@ -87,6 +87,7 @@ class PrinterRegistrationStore(context: android.content.Context) {
     fun setLastPrinterId(id: String?) { prefs.edit().putString("last-printer-id", id).apply() }
     fun confirmedModel(id: String): String? = prefs.getString("confirmed-model:$id", null)
     fun setConfirmedModel(id: String, model: String?) { prefs.edit().putString("confirmed-model:$id", model).apply() }
+    fun removePrinter(id: String) { prefs.edit().remove("confirmed-model:$id").apply(); if (lastPrinterId() == id) setLastPrinterId(null) }
     fun clear() { prefs.edit().clear().apply() }
 }
 

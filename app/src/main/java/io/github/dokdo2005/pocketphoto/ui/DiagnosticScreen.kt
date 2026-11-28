@@ -19,7 +19,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
-import androidx.compose.material3.Divider
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
@@ -28,6 +28,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -89,7 +90,10 @@ fun DiagnosticScreen(
                 Button(onClick = onPickImage) { Text("Choose photo") }
                 state.imagePreparationMessage?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                 state.preparedImage?.let { image ->
-                    state.imagePreview?.let { preview -> Image(preview.asImageBitmap(), "Selected photo preview", Modifier.size(220.dp), contentScale = ContentScale.Fit) }
+                    state.imagePreview?.let { preview ->
+                        DisposableEffect(preview) { onDispose { if (!preview.isRecycled) preview.recycle() } }
+                        Image(preview.asImageBitmap(), "Selected photo preview", Modifier.size(220.dp), contentScale = ContentScale.Fit)
+                    }
                     ValueLine("Prepared route", image.route.name)
                     ValueLine("Image", "${image.width} × ${image.height} · ${image.file.length()} bytes")
                     ValueLine("Format", "JPEG baseline · ${image.mimeType}")
@@ -199,7 +203,7 @@ fun DiagnosticScreen(
                     entry.rxHex?.let { Text("RX: $it", style = MaterialTheme.typography.labelSmall) }
                     entry.error?.let { Text("Error: $it", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
                     Text("Validation: ${entry.validation}", style = MaterialTheme.typography.labelSmall)
-                    Divider()
+                HorizontalDivider()
                 }
             }
             Spacer(Modifier.height(12.dp))

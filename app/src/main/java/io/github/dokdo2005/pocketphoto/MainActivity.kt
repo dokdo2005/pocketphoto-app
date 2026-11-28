@@ -27,7 +27,10 @@ class MainActivity : ComponentActivity() {
         if (hasConnectPermission()) viewModel.refreshPairedDevices()
     }
     private val imagePicker = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri -> if (uri != null) viewModel.prepareImage(uri) }
-    private val createDocumentLauncher = registerForActivityResult(ActivityResultContracts.CreateDocument()) { uri ->
+    private val createJsonDocumentLauncher = registerForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        if (uri != null) writeExport(uri)
+    }
+    private val createTextDocumentLauncher = registerForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
         if (uri != null) writeExport(uri)
     }
 
@@ -58,15 +61,15 @@ class MainActivity : ComponentActivity() {
                         else scanPermissionLauncher.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION))
                     },
                     onPickImage = { imagePicker.launch(androidx.activity.result.PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
-                    onExportJson = { exportJsonPending = true; createDocumentLauncher.launch(DiagnosticExporter.suggestedBaseName() + ".json") },
-                    onExportText = { exportJsonPending = false; createDocumentLauncher.launch(DiagnosticExporter.suggestedBaseName() + ".txt") },
+                    onExportJson = { exportJsonPending = true; createJsonDocumentLauncher.launch(DiagnosticExporter.suggestedBaseName() + ".json") },
+                    onExportText = { exportJsonPending = false; createTextDocumentLauncher.launch(DiagnosticExporter.suggestedBaseName() + ".txt") },
                 )
             }
         }
     }
 
     override fun onStop() {
-        if (::viewModel.isInitialized) viewModel.stopDiagnostic()
+        if (::viewModel.isInitialized) viewModel.onBackground()
         super.onStop()
     }
 

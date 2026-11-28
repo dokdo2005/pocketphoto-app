@@ -1,17 +1,26 @@
-# PD221 image transfer MVP guide
+# PD221 이미지 준비 및 인쇄 MVP 가이드
 
-## Current pre-release boundary
+## 현재 동작과 제한
 
-The app can select an image through Android Photo Picker and prepare a local JPEG preview. It does not connect an image transfer operation to the printer UI. `ObexPutSession` is a transport implementation tested with virtual byte streams only. No image PUT was sent to the physical PD221. Do not interpret a successful OBEX CONNECT as a print.
+앱은 Android Photo Picker에서 JPEG, PNG, WebP, GIF, BMP를 선택해 로컬 JPEG를 준비하고 미리보기한다. baseline JPEG는 원본 바이트 그대로 임시 파일에 복사한다. progressive JPEG 및 디코딩 가능한 다른 포맷은 크기 제한을 적용해 디코딩 후 baseline JPEG 품질 100으로 변환한다. 변환 시 투명 픽셀은 흰색으로 합성한다.
 
-The transfer control remains unavailable until a separate explicit approval to enable real hardware printing. A future approval should be requested only after paper is available and a reviewed APK/build is ready.
+입력과 결과물은 각각 10 MiB 미만이어야 한다. 정확히 10 MiB인 입력 또는 변환 결과는 거부한다. 디코더 입력의 가로/세로는 최대 16,384픽셀, 전체는 최대 100 MP이며 샘플링 후 4,096픽셀 변 또는 16 MP 이하를 목표로 한다. 직접 복사한 JPEG는 인쇄용으로 회전하지 않고 EXIF를 보존한다. 미리보기는 EXIF 방향을 적용한다. 변환 경로는 픽셀을 회전해 EXIF를 제거한 JPEG를 만든다.
 
-## Image preparation
+OBEX PUT 구현은 가상 전송 테스트 전용이며 실제 Bluetooth 프린터 UI와 연결되지 않았다. 실기기로 PUT을 보내지 않는다. paper가 없고 실제 출력도 확인하지 않았다. 연결 또는 가상 PUT 성공은 프린터의 인쇄 성공·품질을 증명하지 않는다.
 
-Supported picker MIME types are JPEG, PNG, WebP, GIF, and BMP. Inputs must be smaller than 10 MiB; an input of exactly 10 MiB is rejected. A recognized baseline JPEG is copied byte for byte into a private cache file. Other decodable formats, including progressive JPEG, are decoded with a bounded sample size and converted to baseline JPEG at quality 100. EXIF orientation is applied for converted images. The final JPEG must also remain under 10 MiB. Temporary source and prepared files are deleted when replaced, removed, or the ViewModel is cleared.
+## 실기기 검증 가이드
 
-The direct path preserves JPEG bytes and dimensions; no model-specific resolution cap is claimed. The conversion path limits decoding to avoid excessive allocations, and can reduce large images through sampling. Some very large images will be refused. The Photo Picker URI itself is not placed in diagnostic exports.
+용지 없이 수행할 수 있는 절차:
 
-## Interpreting results
+1. APK 서명 fingerprint를 설치 안내와 비교하고, Android 8 이상 기기에 설치한다. Bluetooth 권한을 허용한다.
+2. 기존 페어링된 PD221을 앱에서 새로고침한다. 모델명이 unknown이어도 서비스 후보에서 제외하지 않는다.
+3. 진단 화면에서 일반 Bluetooth 기기와 프린터 후보가 구분되는지 확인한다. 신규 검색은 사용자가 직접 시작한다.
+4. 후보를 선택하고 서비스/OPP/SPP 진단을 실행한다. device-info는 명시적 확인 대화상자를 수락했을 때 1회만 요청한다.
+5. PD221 모델을 확인하고 프로토콜 검증을 마친 뒤 등록한다. 검증된 기기 하나는 우선 선택되고 마지막 사용 기기는 재실행 때 먼저 선택된다.
+6. 앱을 닫았다 다시 열어 등록 복원과 자동 연결을 확인한다. 연결은 통신 세션만 확인하며 명령·출력 상태를 뜻하지 않는다.
+7. 백그라운드로 보낸 뒤 복귀해 소켓 정리 및 제한된 재연결을 확인한다. Bluetooth를 끄거나 프린터 전원을 끄고 연결 끊김 안내를 확인한다. 다시 켜고 앱을 포그라운드로 전환해 재연결을 확인한다.
+8. baseline JPEG, progressive JPEG, PNG를 선택해 미리보기를 확인한다. 가상 전송 기능은 테스트 환경에서만 검증한다.
+9. 실제 인쇄 기능이 잠금 상태인지 확인한다. 용지 없는 상태에서 반복 인쇄를 시도하지 않는다.
+10. 개인정보 비식별 진단 로그를 파일로 내보내고, 공유 전 기기명 등 식별 정보가 없는지 확인한다.
 
-An accepted OBEX PUT (when the app eventually enables it) means the peer accepted the transfer protocol request. It does not verify paper presence, mechanical printing, image quality, or completion. An uncertain response must not be retried automatically because the image may already have reached the printer.
+실제 인쇄, 미디어 PUT, 프린터 상태 변경, 펌웨어 변경, 공장 초기화, 안전장치 우회는 이 가이드에 포함되지 않는다.
