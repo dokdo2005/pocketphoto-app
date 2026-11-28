@@ -19,4 +19,13 @@
 
 Android 계측 테스트는 `adb devices -l` 결과 연결 기기가 없고 현재 저장소에 AndroidX instrumentation runner 설정도 없어 추가하지 않았고 실행하지 않았다. JVM 테스트는 crop geometry, paper ratio, rotation axis, bounds, fit modes와 reset을 확인하지만 Android Bitmap decoder/ColorMatrix 및 렌더 전후 픽셀 일치까지 검증하지 않는다. 사용자 실기기 NFC/Bluetooth 재검증 및 실제 출력도 수행하지 않았다.
 
-서명 Release 빌드/Manifest/고정 인증서 검증은 태그 GitHub CI 통과 후 이 문서와 `06-release-results.md`에 기록한다. 로컬에는 Release 서명 secret이 없다.
+## GitHub Actions
+
+- 대상 commit: `f759ff285d2d18a10c70a1b767c9759c07cd4fc8`
+- main CI Run 16: https://github.com/dokdo2005/pocketphoto-app/actions/runs/46155768476 — 성공.
+- Release tag CI Run 17: https://github.com/dokdo2005/pocketphoto-app/actions/runs/46156119963 — 성공.
+- 두 Run에서 Python 도구 테스트, 프로토콜 Fixture, Kotlin/JVM·Android 단위 테스트, Lint, Debug APK 빌드 및 Manifest/서명 검증이 성공했다.
+- 테스트 수는 로컬 결과와 동일: protocol 35, bluetooth 1, app 30 (전체 66); Python 9; Fixture 4.
+- Release job에서 고정 서명 설정, Release APK 빌드, applicationId/version/tag/certificate 검증, GitHub Pre-release 게시가 모두 성공했다.
+
+로컬에는 Release 서명 secret이 없어 실제 서명 Release 빌드는 GitHub Actions에서만 수행했다.
