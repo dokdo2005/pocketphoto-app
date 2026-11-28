@@ -1,6 +1,6 @@
 # LG Pocket Photo 현대화 프로젝트
 
-LG Pocket Photo PD221을 우선 지원하기 위한 Android 진단 앱 및 프로토콜 분석 프로젝트다. 원본 LG 앱과 별도 applicationId를 사용한다. Phase 3 앱은 인쇄 명령을 보내지 않고 Bluetooth/SDP/OBEX 세션 및 승인된 SPP device-info query만 진단한다.
+LG Pocket Photo PD221을 우선 지원하기 위한 Android 진단·프린터 관리 앱 및 프로토콜 분석 프로젝트다. 현재 applicationId는 `com.kimvuelle.media.pocketphoto`이며 원본 LG 앱과 별도 패키지다. 앱은 사용자 승인형 읽기 전용 SPP device-info 조회, 등록 프린터 관리, foreground NFC 기반 PD221 주소 매칭과 Bluetooth 연결, 이미지 준비 기능을 제공한다. Release에서 실제 Bluetooth PUT은 잠겨 있고 물리적 사진 출력 및 NFC 주소 매칭은 미검증이다.
 
 ## 주요 결과
 
@@ -11,6 +11,9 @@ LG Pocket Photo PD221을 우선 지원하기 위한 Android 진단 앱 및 프�
 - 진단 앱: `app/`
 - 프로토콜 계층: `core/protocol/`
 - Bluetooth 계층: `core/bluetooth/`
+- 현재 버전: `0.4.0-alpha.1` (versionCode 5)
+- 현재 패키지: `com.kimvuelle.media.pocketphoto`
+- NFC 근거/규칙: `research/protocol/spec/nfc.md`, NFC Tools 스크린샷 관찰이며 raw NDEF fixture가 아님
 - 분석 요약: `research/reports/SUMMARY.md`
 - Phase 2/3 보고서: `research/reports/phase2/`, `research/reports/phase3/`
 
@@ -54,3 +57,7 @@ The PD221 app-level measurement fixture is source-hash backed under `research/pr
 ## Phase 5.3
 
 Phase 5.3 retains the v0.2.0-alpha.2 registered-printer auto-selection and OPP/SPP auto-connect path. Its single-use approval is bound to the verified printer and prepared JPEG digest, and both are rechecked before transfer. Release always locks live PUT; the default Debug build is locked unless explicitly built with `-PenableLiveBluetoothPut=true`. CI never enables live PUT and validates only virtual transports. OBEX transfer acceptance is separate from physical print confirmation. Phase 2B-2 remains blocked pending paper. See `research/reports/phase5.3/` and `docs/pd221-print-validation-guide.md`.
+
+## Phase 6
+
+Phase 6 adds per-printer current/cache-aware information, registration controls, conservative raw battery/status display, and foreground NFC scan/selection. Package identity changed from `io.github.dokdo2005.pocketphoto` to `com.kimvuelle.media.pocketphoto`; Android treats v0.4 as a separate app and cannot automatically transfer prior app registrations. NFC does not authenticate the printer or trigger printing. See `research/reports/phase6/`, `research/protocol/spec/nfc.md`, `docs/printer-management-guide.md` and `docs/nfc-guide.md`.

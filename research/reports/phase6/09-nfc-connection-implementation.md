@@ -1,0 +1,11 @@
+# NFC connection implementation
+
+`core:protocol` contains a pure `PocketPhotoNfcParser`; the Android `NfcTagReader` uses public `Ndef` APIs to read cached NDEF records. MainActivity enables `NfcAdapter.enableReaderMode()` on resume and disables it on pause. It does not set `FLAG_READER_SKIP_NDEF_CHECK`, write tags, inspect/log tag UID, or register broad HTTP(S) intent filters. NFC hardware is optional in the Manifest.
+
+The parser checks every URI/Text record, exact original-app Play URI, strict NDEF Text status/language and UTF-8/UTF-16 decoding, MAC syntax, and conflicting addresses. The Android layer additionally calls `BluetoothAdapter.checkBluetoothAddress`. The private address is compared only against paired devices and app registration records. Logs record scan, parse/match, selection, and connection events without the address or UID.
+
+For a verified registered and bonded printer, NFC selects it and requests connection using the existing OPP/SPP manager. If both sockets already work for that selected device, they are reused; partial sockets are closed before reconnect. A paired but unverified printer goes through the already-consented registration checks. An unpaired candidate requires the user to tap Pair, which calls public `BluetoothDevice.createBond()` and leaves final system pairing approval to Android. Busy print/diagnostic actions prevent target changes. NFC never sends device-info automatically and never starts a PUT/print.
+
+Tests exercise synthetic URI/Text records, UTF-8/UTF-16, invalid/truncated language/text, unrelated URIs, malformed address text and conflicting addresses. Hardware tests still needed: NFC support/disabled lifecycle, actual read, address match against bonded PD221, pairing approval, reconnect/no duplicate sockets, repeated scan, and NFC while print/info is busy. No raw tag capture or physical NFC result is claimed.
+
+Android docs state HTTP(S) NFC links dispatch as ACTION_VIEW from Android 16, and Android 17 adds explicit open-link notification interaction. Reader Mode operates only while this Activity is foreground, so this implementation does not rely on link launch behavior. Sources: [NFC basics](https://developer.android.com/develop/connectivity/nfc/nfc), [NfcAdapter Reader Mode](https://developer.android.com/reference/android/nfc/NfcAdapter).

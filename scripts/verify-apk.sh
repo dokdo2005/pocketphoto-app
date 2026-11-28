@@ -2,9 +2,9 @@
 set -euo pipefail
 
 apk=""
-expected_application_id="io.github.dokdo2005.pocketphoto"
-expected_version_name="0.3.0-alpha.1"
-expected_version_code="4"
+expected_application_id="com.kimvuelle.media.pocketphoto"
+expected_version_name="0.4.0-alpha.1"
+expected_version_code="5"
 expected_tag=""
 expected_certificate_sha256="${RELEASE_CERT_SHA256:-}"
 release_build=false

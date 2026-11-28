@@ -110,9 +110,9 @@ jobs:
         run: >-
           bash scripts/verify-apk.sh
           --apk app/build/outputs/apk/debug/app-debug.apk
-          --expected-application-id io.github.dokdo2005.pocketphoto
-          --expected-version-name 0.3.0-alpha.1
-          --expected-version-code 4
+          --expected-application-id com.kimvuelle.media.pocketphoto
+          --expected-version-name 0.4.0-alpha.1
+          --expected-version-code 5
 
   publish-release:
     name: Publish signed release APK
@@ -173,8 +173,8 @@ jobs:
             echo 'Release tag must be a versioned alpha tag.' >&2
             exit 1
           fi
-          if [[ "${RELEASE_TAG#v}" != '0.3.0-alpha.1' ]]; then
-            echo 'This workflow is currently configured only for v0.3.0-alpha.1.' >&2
+          if [[ "${RELEASE_TAG#v}" != '0.4.0-alpha.1' ]]; then
+            echo 'This workflow is currently configured only for v0.4.0-alpha.1.' >&2
             exit 1
           fi
           if [[ "$RELEASE_TAG" != "$CURRENT_REF_NAME" ]]; then
@@ -222,9 +222,9 @@ jobs:
         run: >-
           bash scripts/verify-apk.sh
           --apk app/build/outputs/apk/release/app-release.apk
-          --expected-application-id io.github.dokdo2005.pocketphoto
-          --expected-version-name 0.3.0-alpha.1
-          --expected-version-code 4
+          --expected-application-id com.kimvuelle.media.pocketphoto
+          --expected-version-name 0.4.0-alpha.1
+          --expected-version-code 5
           --expected-tag "$RELEASE_TAG"
           --expected-certificate-sha256 970656aa42132a5da6384ae4f31a65fb62d8db7cca9eb374df23b06947a6bc14
           --legacy-certificate-sha256 4ac91027afeb38b5fd1b799df2c2490ec8a36da4c067e33b15512d1485c98704
@@ -240,9 +240,9 @@ jobs:
           prerelease: true
           generate_release_notes: false
           body: |
-            Adds a single-use, printer-and-image-bound print approval flow, an exclusive printer session, RFCOMM OBEX PUT transport integration, acknowledged-byte progress, cancellation and explicit unknown-outcome handling. The v0.2.0-alpha.2 registered-printer auto-selection and OPP/SPP auto-connect behavior is retained; existing local registration storage is unchanged.
+            Adds printer information and registration management, one-time user-approved read-only SPP device-info refresh, cached-versus-current data labels, raw battery reporting, APK-derived status labels, and foreground NFC tag recognition/pairing for PD221. The application ID changed from io.github.dokdo2005.pocketphoto to com.kimvuelle.media.pocketphoto. Android installs it as a separate app; existing app-private registrations cannot be transferred and must be created again. System Bluetooth pairing may remain.
 
-            Actual Bluetooth PUT is locked in release builds. Development and CI validation use virtual transports only. The one-time approval path rechecks the selected registered PD221 and prepared JPEG; no automatic retries occur, and OBEX acceptance is not physical print confirmation. Physical image transfer and photo output were not verified because printing media is unavailable. Existing registration data remains in the same private store and is not cleared. This release uses the same pinned certificate as v0.2.0-alpha.1 and v0.2.0-alpha.2; an in-place update is signature-compatible. Version 0.1.0-alpha.1 used a temporary Android Debug certificate, so uninstall and reinstall may still be required when upgrading directly from v0.1.
+            Device-info refresh sends only the existing read-only request after one explicit user approval; there is no polling or automatic retry. Battery is presented as a raw value because its physical unit is unverified. Status 0 reports no error and does not establish paper presence or print readiness. NFC requires an exact original-app URI plus a valid address text record, and only selects/pairs through Android system approval; it does not verify a device or print. Actual Bluetooth PUT remains locked and physical printing and NFC hardware matching are unverified. This release uses the same pinned certificate as prior Releases. The package ID changed, so this is a separate app: v0.3 app data/registrations do not transfer; register the printer again. The old app can remain installed and Android system pairing may persist. Version 0.1.0-alpha.1 also used a temporary Debug certificate.
 
             APK SHA-256: `${{ steps.verify-release.outputs.apk_sha256 }}`
             Signing certificate SHA-256: `${{ steps.verify-release.outputs.certificate_sha256 }}`

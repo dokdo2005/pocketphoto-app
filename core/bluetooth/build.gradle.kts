@@ -1,7 +1,7 @@
 plugins { alias(libs.plugins.android.library) }
 
 android {
-    namespace = "io.github.dokdo2005.pocketphoto.bluetooth"
+    namespace = "com.kimvuelle.media.pocketphoto.bluetooth"
     compileSdk = libs.versions.compile.sdk.get().toInt()
     defaultConfig { minSdk = libs.versions.min.sdk.get().toInt() }
     compileOptions {
