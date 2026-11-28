@@ -1,7 +1,11 @@
 package io.github.dokdo2005.pocketphoto.ui
 
 import android.os.Build
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -39,6 +43,8 @@ fun DiagnosticScreen(
     viewModel: DiagnosticViewModel,
     onRequestPermission: () -> Unit,
     onEnableBluetooth: () -> Unit,
+    onRequestScanPermission: () -> Unit,
+    onPickImage: () -> Unit,
     onExportJson: () -> Unit,
     onExportText: () -> Unit,
 ) {
@@ -75,8 +81,21 @@ fun DiagnosticScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Text("Pocket Photo", style = MaterialTheme.typography.headlineMedium)
-            Text("PD221 diagnostic · 0.1.0-alpha.1", style = MaterialTheme.typography.titleMedium)
-            Text("Diagnostic only. This build has no image PUT or print command.", style = MaterialTheme.typography.bodyMedium)
+            Text("PD221 diagnostic · 0.2.0-alpha.1", style = MaterialTheme.typography.titleMedium)
+            Text("Print transfer remains disabled in this pre-release; actual output is not validated.", style = MaterialTheme.typography.bodyMedium)
+
+            SectionCard("Photo preparation · transfer locked") {
+                Text("Actual printing is disabled in this prerelease. This only prepares a local JPEG and sends no printer command.")
+                Button(onClick = onPickImage) { Text("Choose photo") }
+                state.imagePreparationMessage?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                state.preparedImage?.let { image ->
+                    state.imagePreview?.let { preview -> Image(preview.asImageBitmap(), "Selected photo preview", Modifier.size(220.dp), contentScale = ContentScale.Fit) }
+                    ValueLine("Prepared route", image.route.name)
+                    ValueLine("Image", "${image.width} × ${image.height} · ${image.file.length()} bytes")
+                    ValueLine("Format", "JPEG baseline · ${image.mimeType}")
+                    TextButton(onClick = viewModel::clearPreparedImage) { Text("Remove photo") }
+                }
+            }
 
             SectionCard("Phone and permissions") {
                 ValueLine("Android", "${Build.VERSION.RELEASE ?: "unknown"} · SDK ${Build.VERSION.SDK_INT}")
@@ -86,6 +105,12 @@ fun DiagnosticScreen(
                 if (!state.permissionGranted) Button(onClick = onRequestPermission) { Text("Grant Bluetooth permission") }
                 if (state.permissionGranted && state.bluetoothEnabled != true) Button(onClick = onEnableBluetooth) { Text("Enable Bluetooth in Android settings") }
                 if (state.permissionGranted) OutlinedButton(onClick = viewModel::refreshPairedDevices, enabled = state.busyAction == null) { Text("Refresh paired devices") }
+                if (state.permissionGranted) OutlinedButton(onClick = onRequestScanPermission) { Text("Allow permission for new device search") }
+                if (state.permissionGranted) Button(onClick = viewModel::searchNewDevices, enabled = state.busyAction == null) { Text(if (state.searching) "Searching…" else "Search nearby devices") }
+                if (state.discoveredDevices.isNotEmpty()) {
+                    Text("Nearby devices must be paired in Android Bluetooth settings before diagnostics.")
+                    state.discoveredDevices.forEach { ValueLine("Found", "${it.name} · ${if (it.isPd221Candidate) "name candidate only" else "unknown model"}") }
+                }
                 state.permissionMessage?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             }
 
@@ -111,6 +136,12 @@ fun DiagnosticScreen(
                     selected?.let {
                         ValueLine("Candidate", if (it.isPd221Candidate) "PD221 name match; compatibility not verified" else "Not identified as PD221")
                         ValueLine("Pairing", "Bonded")
+                        ValueLine("Saved connection", state.activeConnectionStatus)
+                        ValueLine("Bluetooth Class", it.deviceClass?.toString() ?: "not available")
+                        state.identification?.let { ValueLine("Compatibility", "${it.compatibility} · ${it.reason}") }
+                        state.identification?.let { ValueLine("Model identity", "${it.modelIdentity}; print validation ${it.printValidation}") }
+                        TextButton(onClick = viewModel::confirmSelectedPd221) { Text("Confirm selected device is PD221") }
+                        TextButton(onClick = viewModel::forgetPrinters) { Text("Forget saved printer selection") }
                     }
                 }
             }

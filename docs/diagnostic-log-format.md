@@ -1,5 +1,7 @@
 # Diagnostic log format
 
-JSON exports contain `schemaVersion`, export timestamp, Android SDK version, selected device name, action result summary, and an ordered `events` array. Each event has timestamp, level, stage, channel, event description, optional TX/RX hex, duration, error category, and validation level. Text exports present the same event data as readable lines.
+JSON and text exports from one active diagnostic state share the same `diagnosticId`. Exports contain app version, Android version/SDK, Bluetooth state, SDP UUIDs, OPP/SPP results, OPP→SPP result, OBEX CONNECT/DISCONNECT metadata, optional parsed SPP device-info, and ordered events.
 
-Bluetooth MAC addresses are masked. The one supported SPP query bytes may appear in TX; response bytes are included only after MAC redaction. `STATIC_VERIFIED` means derived from source/code inspection, `CAPTURE_VERIFIED` means backed by a captured trace, and `HARDWARE_VERIFIED` means observed through a live device action. A connection/session success is not evidence that a print succeeded.
+`txHex`/`rxHex` are reserved for actual application bytes. SDP UUID lists and OBEX parsed response summaries are represented as structured values/event text, not encoded as fake packet hex. The SPP device-info response is included only after the user confirms the one-time request; MAC positions 14–19 are masked. Device address and full selected device name are not exported. The model candidate, user-confirmed model, protocol compatibility, and print validation are separate fields.
+
+`STATIC_VERIFIED` refers to source/code inspection, `CAPTURE_VERIFIED` to a trace, and `HARDWARE_VERIFIED` to an app-level live device action. Hardware verification does not imply HCI capture or physical printing. An OBEX SUCCESS is transfer acceptance only, never `PrintCompleted`.

@@ -154,9 +154,9 @@ jobs:
           prerelease: true
           generate_release_notes: true
           body: |
-            Pre-release Android debug build for PD221 Bluetooth diagnostics.
+            Pre-release Android debug build with PD221 diagnostics and local image preparation.
 
-            This build does not send print, firmware, reset, or settings-change commands. A successful Bluetooth connection is not evidence of a successful print.
+            Image PUT remains disabled in the app. OBEX protocol tests use virtual transports only; no physical print is verified. No firmware, reset, or settings-change command is sent. A successful Bluetooth connection is not evidence of a successful print.
           files: |
             app/build/outputs/apk/debug/app-debug.apk
             app/build/outputs/apk/debug/APK-VERIFICATION.txt

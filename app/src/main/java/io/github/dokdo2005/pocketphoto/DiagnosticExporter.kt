@@ -4,7 +4,6 @@ import android.os.Build
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-import java.util.UUID
 import io.github.dokdo2005.pocketphoto.protocol.DiagnosticPrivacy
 
 object DiagnosticExporter {
@@ -25,12 +24,15 @@ object DiagnosticExporter {
             """{"time":${q(log.time)},"level":${q(log.level.name)},"stage":${q(log.stage)},"channel":${q(log.channel)},"event":${q(log.event)},"txHex":${log.txHex?.let(::q) ?: "null"},"rxHex":${log.rxHex?.let(::q) ?: "null"},"durationMs":${log.durationMs ?: "null"},"error":${log.error?.let(::q) ?: "null"},"validation":${q(log.validation)}}"""
         }
         return DiagnosticPrivacy.redactMacAddresses("""{
-  "diagnosticId":${q(UUID.randomUUID().toString())},
+  "diagnosticId":${q(state.diagnosticId)},
   "exportedAt":${q(now())},
-  "appVersion":"0.1.0-alpha.1 (1)",
+  "appVersion":"0.2.0-alpha.1 (2)",
   "androidVersion":${q(Build.VERSION.RELEASE ?: "unknown")},
   "sdkInt":${Build.VERSION.SDK_INT},
-  "deviceModelCandidate":${q(if (state.selectedPrinter?.isPd221Candidate == true) "PD221 candidate (name match)" else "unknown")},
+  "deviceNameCandidate":${q(if (state.selectedPrinter?.isPd221Candidate == true) "PD221 candidate (name match)" else "unknown")},
+  "userConfirmedModel":${state.identification?.takeIf { it.modelIdentity == ModelIdentity.USER_CONFIRMED }?.let { q("PD221") } ?: "null"},
+  "compatibilityState":${state.identification?.let { q(it.compatibility.name) } ?: "\"UNKNOWN\""},
+  "printValidation":${state.identification?.let { q(it.printValidation.name) } ?: "\"NOT_TESTED\""},
   "validationLevel":"STATIC_VERIFIED unless a test result says otherwise",
   "sdpServiceUuids":${state.sdpUuids?.let { it.joinToString(prefix = "[", postfix = "]", transform = ::q) } ?: "null"},
   "sdpNote":${state.sdpNote?.let(::q) ?: "null"},
@@ -48,11 +50,14 @@ object DiagnosticExporter {
 
     fun toText(state: DiagnosticUiState, logs: List<DiagnosticLog>): String = DiagnosticPrivacy.redactMacAddresses(buildString {
         appendLine("# Pocket Photo PD221 Diagnostic")
-        appendLine("Diagnostic ID: ${UUID.randomUUID()}")
+        appendLine("Diagnostic ID: ${state.diagnosticId}")
         appendLine("Exported: ${now()}")
-        appendLine("App: 0.1.0-alpha.1 (1)")
+        appendLine("App: 0.2.0-alpha.1 (2)")
         appendLine("Android: ${Build.VERSION.RELEASE ?: "unknown"} (SDK ${Build.VERSION.SDK_INT})")
-        appendLine("Model: ${if (state.selectedPrinter?.isPd221Candidate == true) "PD221 candidate (name match only)" else "unknown"}")
+        appendLine("Device name candidate: ${if (state.selectedPrinter?.isPd221Candidate == true) "PD221 candidate (name match only)" else "unknown"}")
+        appendLine("User confirmed model: ${if (state.identification?.modelIdentity == ModelIdentity.USER_CONFIRMED) "PD221" else "unknown"}")
+        appendLine("Protocol compatibility: ${state.identification?.compatibility ?: "UNKNOWN"}")
+        appendLine("Print validation: ${state.identification?.printValidation ?: "NOT_TESTED"}")
         appendLine("Bluetooth enabled: ${state.bluetoothEnabled ?: "unknown"}")
         appendLine("SDP note: ${state.sdpNote ?: "not run"}")
         appendLine("SDP UUIDs: ${state.sdpUuids?.joinToString() ?: "not available"}")

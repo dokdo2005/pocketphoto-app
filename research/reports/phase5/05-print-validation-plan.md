@@ -1,0 +1,3 @@
+# Print validation plan
+
+Blocked until paper is available and the user separately approves real printer PUT/output testing. First use one benign test image only after reviewing the prepared file, size, MIME and filename; explicitly warn that cancelling cannot retract bytes already received. Record whether OBEX CONNECT and PUT responses succeed, disconnect and close both sockets, and never auto-retry an uncertain transfer. Confirm physical output, completion indicators and image quality separately. Test alternate formats only after a successful baseline case. Do not infer printing from Bluetooth/OBEX connection success or status code 0.

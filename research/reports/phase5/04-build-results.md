@@ -1,0 +1,3 @@
+# Build results
+
+Local debug APK assembled successfully and passed manifest/signature verification. Version: 0.2.0-alpha.1 (code 2); applicationId `io.github.dokdo2005.pocketphoto`; minSdk 26; target/compileSdk 36. APK SHA-256: `bc05d5b05f1f64aa7299effe81b6635311c747d4560d66e53b690c2e3cd9bb61`. Local debug signing certificate SHA-256: `69980dfef98cce307d615a7d4bc95150c0cbfab8d2f94e0ae5524c1d4b86ee8e`. No GitHub Actions run was started to conserve hosted CI usage, so no run URL exists. Prior-release certificate continuity has not been proven. Release publication is not performed by this local build.

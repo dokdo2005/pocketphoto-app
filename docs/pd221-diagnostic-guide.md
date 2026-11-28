@@ -31,3 +31,9 @@
 ## 개인정보와 안전
 
 내보내기는 MAC 주소를 마스킹합니다. 진단 로그를 공유할 때도 기기명이나 오류 내용에 식별 정보가 없는지 확인하세요. 이 앱에는 인쇄, OBEX PUT, 펌웨어 업데이트, 초기화, 설정 변경 기능이 없습니다. 용지가 없는 상태에서 출력 검증을 시도하지 마세요.
+
+## User-provided measurement record (2026-11-28)
+
+The user-provided JSON and TXT show successful SDP, OPP RFCOMM, SPP RFCOMM, OPP-held SPP connection, OBEX CONNECT/DISCONNECT, and one consented device-info response on a user-confirmed PD221 whose name candidate was `unknown`. The redacted 32-byte SPP result parsed as status 0, print count 3, battery raw 89, firmware 1.3.2. No paper was loaded; status 0 is not paper-present or ready. SDP/OBEX old `rxHex` values are hex-encoded summaries, not raw packets. The JSON and TXT have different diagnostic IDs, an old exporter bug. No HCI capture or print test exists.
+
+Current app version is 0.2.0-alpha.1 (versionCode 2). It provides image selection and local preparation only. It does not send PUT to the printer.

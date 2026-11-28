@@ -1,0 +1,59 @@
+{
+  "evidence_level": "observed",
+  "source": "user-provided Android diagnostic JSON and TXT files; copied to the ignored local capture directory for provenance review",
+  "captured_at": "2026-11-28",
+  "device_model": "PD221 (user confirmed)",
+  "firmware": "1.3.2 (from user-provided parsed result)",
+  "transport": "Bluetooth Classic RFCOMM SPP",
+  "direction": "request-response",
+  "sha256": "d35e513cca0196184645f07d6fcb7b9767f708d31f6618f1c11fd34141b81a01",
+  "privacy_reviewed": true,
+  "protocol": "SPP",
+  "source_files": {
+    "pd221-diagnostic-20261128-170728.json": "d35e513cca0196184645f07d6fcb7b9767f708d31f6618f1c11fd34141b81a01",
+    "pd221-diagnostic-20261128-170731.txt": "d2a77bd5a1cb16f1336b08202d195b4b8bc86e6523fcac05eb1ecae81e4771e6"
+  },
+  "diagnostic_id": "6fd652fe-0010-457a-80ac-be42a1b43b8b",
+  "notes": "Android 17 / SDK 37; app 0.1.0-alpha.1. SPP request is 55 55 00 00 01 00 55. Response is 32 bytes, with MAC offsets 14-19 masked by the diagnostic app. JSON and TXT source-file hashes recorded; the files have different Diagnostic IDs, which is an exporter defect now fixed in source. statusCode 0 was observed while the printer had no paper and must not mean paper-present or print-ready. batteryRaw has unknown unit. SDP and OBEX rxHex fields encode summary text, not packets. Not an HCI capture. Observed timings from JSON: SDP 6025 ms; OPP 408 ms; SPP 160 ms; OPP→SPP 383 ms; OBEX 250 ms; device-info 591 ms. TXT had diagnostic_id 502db37a-55bd-43de-817c-5c77f4b40837, distinct from the JSON ID. No HCI snoop and no actual print validation.",
+  "request_hex": "55550000010055",
+  "response_hex_redacted": "5555010003005500000300590008000000000000010302000000000000000000",
+  "response_length": 32,
+  "redacted_mac": true,
+  "redacted_offsets": [
+    14,
+    15,
+    16,
+    17,
+    18,
+    19
+  ],
+  "validation": "HARDWARE_VERIFIED; logs are application-level diagnostic records, not an HCI capture",
+  "expected": {
+    "statusCode": 0,
+    "printCount": 3,
+    "printMode": 0,
+    "batteryRaw": 89,
+    "firmwareVersion": "1.3.2",
+    "sppMaxPayload": 0
+  },
+  "protocol_transcript": {
+    "opp_standalone": "connected then closed",
+    "spp_standalone": "connected then closed",
+    "opp_then_spp": "both connected; OPP was held during SPP connect",
+    "obex": {
+      "connect_response": "0xA0",
+      "disconnect_response": "0xA0",
+      "remote_max_packet_size": 65280,
+      "negotiated_max_packet_size": 4096,
+      "connection_id": null
+    },
+    "sdp": {
+      "result": "fresh UUID result",
+      "uuids": [
+        "00001105-0000-1000-8000-00805f9b34fb",
+        "00001101-0000-1000-8000-00805f9b34fb"
+      ]
+    },
+    "paper": "No paper was loaded; no print request was sent"
+  }
+}

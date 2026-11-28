@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.Manifest
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothDevice
+import android.bluetooth.BluetoothClass
 import android.bluetooth.BluetoothSocket
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -30,6 +31,8 @@ data class PairedPrinter(
     val name: String,
     val device: BluetoothDevice,
     val isPd221Candidate: Boolean,
+    val deviceClass: Int? = null,
+    val cachedServiceUuids: Set<UUID> = emptySet(),
 )
 
 data class SdpResult(val uuids: List<String>, val isStaleOrTimedOut: Boolean = false)
@@ -61,8 +64,68 @@ class AndroidBluetoothDiagnostics(context: Context) : io.github.dokdo2005.pocket
         if (!bt.isEnabled) throw BluetoothDiagnosticException(BluetoothDiagnosticException.Kind.DISABLED, "Bluetooth is disabled")
         return bt.bondedDevices.orEmpty().map { device ->
             val safeName = runCatching { device.name }.getOrNull().orEmpty().ifBlank { "Unnamed device" }
-            PairedPrinter(safeName, device, safeName.contains("PD221", ignoreCase = true))
+            PairedPrinter(safeName, device, safeName.contains("PD221", ignoreCase = true), runCatching { device.bluetoothClass?.deviceClass }.getOrNull(), runCatching { device.uuids?.map { it.uuid }.orEmpty().toSet() }.getOrDefault(emptySet()))
         }.sortedWith(compareByDescending<PairedPrinter> { it.isPd221Candidate }.thenBy { it.name.lowercase() })
+    }
+
+    @SuppressLint("MissingPermission")
+    suspend fun discover(timeoutMs: Long = 12_000): List<PairedPrinter> {
+        checkConnectPermission()
+        checkScanPermission()
+        ensureEnabled()
+        val bt = adapter ?: throw BluetoothDiagnosticException(BluetoothDiagnosticException.Kind.UNSUPPORTED, "Bluetooth is not supported")
+        return suspendCancellableCoroutine { continuation ->
+            val found = linkedMapOf<String, PairedPrinter>()
+            val finished = AtomicBoolean(false)
+            val receiver = object : BroadcastReceiver() {
+                override fun onReceive(context: Context?, intent: Intent?) {
+                    when (intent?.action) {
+                        BluetoothDevice.ACTION_FOUND -> {
+                            val device = intent.parcelableBluetoothDevice(BluetoothDevice.EXTRA_DEVICE) ?: return
+                            val name = runCatching { device.name }.getOrNull().orEmpty().ifBlank { "Unnamed device" }
+                            found[device.address] = PairedPrinter(name, device, name.contains("PD221", true), runCatching { device.bluetoothClass?.deviceClass }.getOrNull(), runCatching { device.uuids?.map { it.uuid }.orEmpty().toSet() }.getOrDefault(emptySet()))
+                        }
+                        BluetoothAdapter.ACTION_DISCOVERY_FINISHED -> finish()
+                    }
+                }
+                private fun finish() {
+                    if (!finished.compareAndSet(false, true)) return
+                    runCatching { appContext.unregisterReceiver(this) }
+                    if (continuation.isActive) continuation.resumeWith(Result.success(found.values.sortedBy { it.name.lowercase() }))
+                }
+            }
+            var registered = false
+            val timeout = sdpTimer.schedule({
+                if (finished.compareAndSet(false, true)) {
+                    if (registered) runCatching { appContext.unregisterReceiver(receiver) }
+                    runCatching { bt.cancelDiscovery() }
+                    if (continuation.isActive) continuation.resumeWith(Result.success(found.values.sortedBy { it.name.lowercase() }))
+                }
+            }, timeoutMs, TimeUnit.MILLISECONDS)
+            try {
+                val filter = IntentFilter().apply { addAction(BluetoothDevice.ACTION_FOUND); addAction(BluetoothAdapter.ACTION_DISCOVERY_FINISHED) }
+                if (Build.VERSION.SDK_INT >= 33) appContext.registerReceiver(receiver, filter, Context.RECEIVER_EXPORTED)
+                else @Suppress("DEPRECATION") appContext.registerReceiver(receiver, filter)
+                registered = true
+                continuation.invokeOnCancellation {
+                    timeout.cancel(false); finished.set(true)
+                    if (registered) runCatching { appContext.unregisterReceiver(receiver) }
+                    runCatching { bt.cancelDiscovery() }
+                }
+                if (!bt.startDiscovery()) throw BluetoothDiagnosticException(BluetoothDiagnosticException.Kind.IO, "Bluetooth discovery could not start")
+            } catch (failure: Throwable) {
+                timeout.cancel(false)
+                if (registered) runCatching { appContext.unregisterReceiver(receiver) }
+                if (finished.compareAndSet(false, true) && continuation.isActive) continuation.resumeWithException(failure)
+            }
+        }
+    }
+
+    private fun checkScanPermission() {
+        val permission = if (Build.VERSION.SDK_INT >= 31) Manifest.permission.BLUETOOTH_SCAN else Manifest.permission.ACCESS_FINE_LOCATION
+        if (appContext.checkSelfPermission(permission) != PackageManager.PERMISSION_GRANTED) {
+            throw BluetoothDiagnosticException(BluetoothDiagnosticException.Kind.PERMISSION, "Bluetooth scan permission is required for device search")
+        }
     }
 
     @SuppressLint("MissingPermission") // checkConnectPermission() is enforced before SDP calls.
@@ -178,7 +241,7 @@ class AndroidBluetoothDiagnostics(context: Context) : io.github.dokdo2005.pocket
         } ?: throw BluetoothDiagnosticException(BluetoothDiagnosticException.Kind.NOT_PAIRED, "Selected device is no longer paired")
         val service = RfcommService.entries.firstOrNull { it.uuid.toString().equals(serviceUuid, ignoreCase = true) }
             ?: throw BluetoothDiagnosticException(BluetoothDiagnosticException.Kind.IO, "Unsupported diagnostic UUID")
-        return connect(PairedPrinter(device.name.orEmpty(), device, device.name.orEmpty().contains("PD221", true)), service, connectTimeoutMs)
+        return connect(PairedPrinter(device.name.orEmpty(), device, device.name.orEmpty().contains("PD221", true), runCatching { device.bluetoothClass?.deviceClass }.getOrNull(), runCatching { device.uuids?.map { it.uuid }.orEmpty().toSet() }.getOrDefault(emptySet())), service, connectTimeoutMs)
     }
 
     private fun ensureEnabled() {

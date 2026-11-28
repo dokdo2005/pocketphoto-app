@@ -53,3 +53,7 @@ JADX가 6개 오류를 보고한다. 주요 인쇄 메서드인 `BluetoothOppObe
 ## 문서
 
 `research/reports/00-environment.md`부터 `09-risk-register.md`까지 Phase 1 보고서가 있고, `research/reports/phase2/`와 `phase3/`에 다음 단계 기록을 둔다.
+
+## Phase 4/5 status
+
+The PD221 app-level measurement fixture is source-hash backed under `research/protocol/fixtures/observed/`. Protocol/service compatibility, exact model identity, and print validation are independent. The current app permits local photo preparation and preview; actual printer image transfer remains locked and unconnected. Virtual OBEX PUT tests do not establish physical print compatibility. Physical printing remains untested and Phase 2B-2 remains blocked while paper is unavailable.

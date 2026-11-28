@@ -11,3 +11,8 @@ The parser recognizes Unicode/byte-sequence headers (two-byte length including h
 ## Open items
 
 Capture CONNECT negotiation and real PUT/Continue/Success exchange for each hardware family. Verify whether the printer requires exact MIME, filename suffix, packet ceiling, or a particular number of Continue responses.
+
+
+## PD221 measured session metadata
+
+The 2026-11-28 app diagnostic record observed OBEX CONNECT and DISCONNECT response 0xA0, remote max 65280, negotiated max 4096, and no Connection ID. The old diagnostic's `rxHex` fields were encoded summary text and are not raw packets. This verifies a diagnostic session only. PUT/image transfer and physical printing remain unverified.

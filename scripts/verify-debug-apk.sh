@@ -47,7 +47,11 @@ output="$(dirname "$apk")/APK-VERIFICATION.txt"
 
 permissions="$(apkanalyzer manifest permissions "$apk")"
 grep -q 'android.permission.BLUETOOTH_CONNECT' <<< "$permissions"
-if grep -Eq 'android.permission.(INTERNET|ACCESS_FINE_LOCATION|ACCESS_COARSE_LOCATION|READ_EXTERNAL_STORAGE|WRITE_EXTERNAL_STORAGE)' <<< "$permissions"; then
-  echo 'Unexpected network, location, or storage permission in APK.' >&2
+if grep -Eq 'android.permission.(INTERNET|ACCESS_COARSE_LOCATION|READ_EXTERNAL_STORAGE|WRITE_EXTERNAL_STORAGE)' <<< "$permissions"; then
+  echo 'Unexpected network or broad storage permission in APK.' >&2
+  exit 1
+fi
+if grep -q 'android.permission.ACCESS_FINE_LOCATION' <<< "$permissions" && ! grep -Eq "ACCESS_FINE_LOCATION.*maxSdkVersion='30" <<< "$permissions"; then
+  echo 'ACCESS_FINE_LOCATION is only permitted through API 30 for legacy Bluetooth discovery.' >&2
   exit 1
 fi

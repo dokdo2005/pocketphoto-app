@@ -18,6 +18,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var viewModel: DiagnosticViewModel
     private var exportJsonPending = true
 
+    private val scanPermissionLauncher = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { }
     private val permissionLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         permissionPreferences().edit().putBoolean(KEY_PERMISSION_REQUESTED, true).apply()
         viewModel.setPermissionState(granted)
@@ -25,6 +26,7 @@ class MainActivity : ComponentActivity() {
     private val enableBluetoothLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
         if (hasConnectPermission()) viewModel.refreshPairedDevices()
     }
+    private val imagePicker = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri -> if (uri != null) viewModel.prepareImage(uri) }
     private val createDocumentLauncher = registerForActivityResult(ActivityResultContracts.CreateDocument()) { uri ->
         if (uri != null) writeExport(uri)
     }
@@ -51,6 +53,11 @@ class MainActivity : ComponentActivity() {
                         }
                     },
                     onEnableBluetooth = { enableBluetoothLauncher.launch(Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE)) },
+                    onRequestScanPermission = {
+                        if (Build.VERSION.SDK_INT >= 31) scanPermissionLauncher.launch(arrayOf(Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_CONNECT))
+                        else scanPermissionLauncher.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION))
+                    },
+                    onPickImage = { imagePicker.launch(androidx.activity.result.PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
                     onExportJson = { exportJsonPending = true; createDocumentLauncher.launch(DiagnosticExporter.suggestedBaseName() + ".json") },
                     onExportText = { exportJsonPending = false; createDocumentLauncher.launch(DiagnosticExporter.suggestedBaseName() + ".txt") },
                 )

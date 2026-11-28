@@ -19,6 +19,7 @@ build/
 local.properties
 # Phase 2 device captures can contain private identifiers and images.
 research/protocol/captures/raw/
+research/protocol/captures/local/
 research/protocol/captures/**/*.btsnoop*
 research/protocol/captures/**/*.zip
 research/protocol/captures/**/*.pcap*
