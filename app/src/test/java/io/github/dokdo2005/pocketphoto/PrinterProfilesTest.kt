@@ -16,9 +16,13 @@ class PrinterProfilesTest {
         assertEquals(PrintValidation.NOT_TESTED, result.printValidation)
     }
 
-    @Test fun singleExpectedServiceIsServiceMatchButNotVerified() {
-        assertEquals(CompatibilityState.SERVICE_MATCHED, PrinterIdentificationResult.fromEvidence("Speaker", setOf(opp), false, null).compatibility)
-        assertEquals(CompatibilityState.SERVICE_MATCHED, PrinterIdentificationResult.fromEvidence("Speaker", setOf(spp), false, null).compatibility)
+    @Test fun partialExpectedServicesAreOnlyCandidates() {
+        assertEquals(CompatibilityState.CANDIDATE, PrinterIdentificationResult.fromEvidence("Speaker", setOf(opp), false, null).compatibility)
+        assertEquals(CompatibilityState.CANDIDATE, PrinterIdentificationResult.fromEvidence("Speaker", setOf(spp), false, null).compatibility)
+    }
+
+    @Test fun bothRequiredServicesMatchWithoutVerifyingProtocol() {
+        assertEquals(CompatibilityState.SERVICE_MATCHED, PrinterIdentificationResult.fromEvidence("unknown", setOf(opp, spp), false, null).compatibility)
     }
 
     @Test fun unknownNamedDeviceNeedsValidProtocolEvidence() {
@@ -49,6 +53,66 @@ class PrinterProfilesTest {
         assertNull(selectVerifiedPrinter(listOf("a", "b"), null))
         assertEquals("a", selectVerifiedPrinter(listOf("a"), null))
         assertNull(selectVerifiedPrinter(emptyList(), null))
+    }
+
+    @Test fun automaticSelectionNeverFallsBackToFirstGenericBluetoothDevice() {
+        assertNull(choosePrinterId(emptyList(), emptyList(), null, null))
+        assertEquals("pd221", choosePrinterId(emptyList(), listOf("pd221"), null, null))
+        assertNull(choosePrinterId(listOf("p1", "p2"), emptyList(), null, null))
+        assertEquals("p2", choosePrinterId(listOf("p1", "p2"), emptyList(), "p2", null))
+    }
+
+    @Test fun registeredEvidenceRestoresProtocolStateWithoutPromotingPrintValidation() {
+        val record = PrinterRegistration("local-id", "unknown", null, null, "unknown", setOf(opp.toString(), spp.toString()),
+            CompatibilityState.PROTOCOL_VERIFIED, response.joinToString("") { "%02x".format(it) }, 123L, "0.2.0-alpha.2", "1",
+            PrintValidation.NOT_TESTED, 456L, true)
+        assertEquals(CompatibilityState.PROTOCOL_VERIFIED, record.restoredIdentification().compatibility)
+        assertEquals(ModelIdentity.UNKNOWN, record.restoredIdentification().modelIdentity)
+        assertEquals(PrintValidation.NOT_TESTED, record.restoredIdentification().printValidation)
+    }
+
+    @Test fun corruptOrIncompletePersistedEvidenceCannotRestoreVerifiedState() {
+        val record = PrinterRegistration("local-id", "unknown", null, null, "unknown", setOf(opp.toString()),
+            CompatibilityState.PROTOCOL_VERIFIED, "0102", 123L, "0.2.0-alpha.2", "1",
+            PrintValidation.NOT_TESTED, null, true)
+        assertNotEquals(CompatibilityState.PROTOCOL_VERIFIED, record.restoredIdentification().compatibility)
+    }
+
+    @Test fun oldProtocolVersionRequiresRevalidation() {
+        val record = PrinterRegistration("local-id", "unknown", null, null, "unknown", setOf(opp.toString(), spp.toString()),
+            CompatibilityState.PROTOCOL_VERIFIED, response.joinToString("") { "%02x".format(it) }, 123L, "old-app", "0",
+            PrintValidation.NOT_TESTED, 456L, true)
+        assertEquals(CompatibilityState.SERVICE_MATCHED, record.restoredIdentification().compatibility)
+    }
+
+    @Test fun refreshAndSdpWeakEvidenceCannotDowngradeSameVerifiedPrinter() {
+        val verified = PrinterIdentificationResult.fromEvidence("unknown", setOf(opp, spp), true, response)
+        val refreshResult = PrinterIdentificationResult.fromEvidence("unknown", emptySet(), false, null)
+        assertEquals(CompatibilityState.PROTOCOL_VERIFIED,
+            mergeVerificationState("printer-a", "printer-a", verified, refreshResult)?.compatibility)
+        assertEquals(CompatibilityState.UNKNOWN,
+            mergeVerificationState("printer-a", "printer-b", verified, refreshResult)?.compatibility)
+    }
+
+    @Test fun observedMismatchCanInvalidatePreviousVerification() {
+        val verified = PrinterIdentificationResult.fromEvidence("unknown", setOf(opp, spp), true, response)
+        val mismatch = verified.copy(compatibility = CompatibilityState.INCOMPATIBLE)
+        assertEquals(CompatibilityState.INCOMPATIBLE,
+            mergeVerificationState("printer-a", "printer-a", verified, mismatch)?.compatibility)
+    }
+
+    @Test fun lifecycleRefreshIgnoresDuplicatePermissionEventsButRunsOnResumeOrGrant() {
+        assertFalse(shouldReconcilePrinterLifecycle(true, true, true))
+        assertTrue(shouldReconcilePrinterLifecycle(false, true, true))
+        assertTrue(shouldReconcilePrinterLifecycle(true, false, true))
+    }
+
+    @Test fun autoConnectRequiresSavedVerificationPermissionForegroundAndNoExistingSocket() {
+        assertTrue(shouldAutoConnectRegisteredPrinter(CompatibilityState.PROTOCOL_VERIFIED, true, true, false))
+        assertFalse(shouldAutoConnectRegisteredPrinter(CompatibilityState.SERVICE_MATCHED, true, true, false))
+        assertFalse(shouldAutoConnectRegisteredPrinter(CompatibilityState.PROTOCOL_VERIFIED, false, true, false))
+        assertFalse(shouldAutoConnectRegisteredPrinter(CompatibilityState.PROTOCOL_VERIFIED, true, false, false))
+        assertFalse(shouldAutoConnectRegisteredPrinter(CompatibilityState.PROTOCOL_VERIFIED, true, true, true))
     }
 
     @Test fun discoveryNeverClassifiesPrintingWithoutExplicitPrintEvidence() {

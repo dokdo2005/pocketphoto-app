@@ -31,4 +31,4 @@ CI는 키 파일을 runner 임시 디렉터리에 권한 제한으로 복원하�
 
 기존 v0.1.0-alpha.1 APK는 Android 기본 Debug 인증서(SHA-256 `4ac91027afeb38b5fd1b799df2c2490ec8a36da4c067e33b15512d1485c98704`)로 서명되었다. 당시 CI 키는 runner에서 생성된 debug 키이며 재사용 가능한 고정 배포 키로 확인되지 않았다. 현재 로컬 debug 인증서도 이 fingerprint와 다르다. 따라서 새 서명 APK를 v0.1 설치 위에 업데이트할 수 있다고 보장할 수 없다. 기존 앱을 제거한 뒤 새 APK를 설치해야 할 수 있고, 앱 로컬 데이터는 제거 시 사라진다.
 
-v0.2.0-alpha.1은 고정 키를 등록한 뒤 처음 생성할 배포 APK다. 그 이후에는 같은 keystore/alias로만 서명해야 앱 업데이트가 가능하다. Release 전 `apksigner verify --print-certs` 결과를 기존 Release 기록과 비교한다. 실제 기기 업데이트 설치는 별도 검증 전까지 완료로 보고하지 않는다.
+v0.2.0-alpha.1은 고정 키를 등록한 뒤 처음 생성한 배포 APK다. v0.2.0-alpha.2와 이후 배포는 동일한 keystore/alias 및 인증서 지문으로 서명해야 업데이트가 가능하다. Release 전 `apksigner verify --print-certs` 결과를 기존 Release 기록과 비교한다. 실제 기기 업데이트 설치는 별도 검증 전까지 완료로 보고하지 않는다.

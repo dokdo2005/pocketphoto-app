@@ -11,8 +11,8 @@ android {
         applicationId = "io.github.dokdo2005.pocketphoto"
         minSdk = libs.versions.min.sdk.get().toInt()
         targetSdk = libs.versions.compile.sdk.get().toInt()
-        versionCode = 2
-        versionName = "0.2.0-alpha.1"
+        versionCode = 3
+        versionName = "0.2.0-alpha.2"
     }
 
     signingConfigs {

@@ -62,6 +62,12 @@ data class DiagnosticUiState(
     val discoveredDevices: List<PairedPrinter> = emptyList(),
     val searching: Boolean = false,
     val activeConnectionStatus: String = "Disconnected",
+    val selectedPrinterCustomName: String? = null,
+    val discoveryStatus: String = "",
+    val registrationComplete: Boolean = false,
+    val autoConnectAttempted: Boolean = false,
+    val candidatePeerIds: Set<String> = emptySet(),
+    val verifiedPeerIds: Set<String> = emptySet(),
     val selectedPeerId: String? = null,
     val busyAction: String? = null,
     val sdpUuids: List<String>? = null,
@@ -92,10 +98,12 @@ class DiagnosticViewModel(application: Application) : AndroidViewModel(applicati
     private var imageGeneration = 0L
     private var isForeground = false
     private var allowAutoReconnect = true
+    private val automaticSdpAttempts = mutableSetOf<String>()
     private var activeOpp: BluetoothSocketConnection? = null
     private var activeSpp: BluetoothSocketConnection? = null
 
     fun setPermissionState(granted: Boolean) {
+        if (!shouldReconcilePrinterLifecycle(isForeground, mutableState.value.permissionGranted, granted)) return
         isForeground = true
         allowAutoReconnect = granted
         mutableState.update { it.copy(permissionGranted = granted, permissionMessage = if (granted) null else "Nearby devices permission is required") }
@@ -106,6 +114,7 @@ class DiagnosticViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     fun refreshPairedDevices() = runAction("Refresh") {
+        log(LogLevel.INFO, "discovery", "AUTO_DISCOVERY_STARTED")
         val enabled = bluetooth.isEnabled()
         mutableState.update { it.copy(bluetoothEnabled = enabled) }
         if (!enabled) {
@@ -115,18 +124,96 @@ class DiagnosticViewModel(application: Application) : AndroidViewModel(applicati
             return@runAction
         }
         val devices = bluetooth.pairedDevices()
+        if (activeOpp?.isConnected == false || activeSpp?.isConnected == false) {
+            log(LogLevel.WARNING, "connection", "AUTO_CONNECT_FAILED reason=socket disconnected")
+            closeActiveConnections()
+        }
+        val pairedIds = devices.map { it.device.address }.toSet()
+        registrations.knownDeviceIds().filterNot { it in pairedIds }.forEach { id ->
+            val oldCompatibility = registrations.registration(id)?.compatibility ?: CompatibilityState.UNKNOWN
+            registrations.removePrinter(id)
+            log(LogLevel.INFO, "registration", "VERIFICATION_STATE_CHANGED $oldCompatibility → UNKNOWN reason=paired device was removed")
+        }
         val last = registrations.lastPrinterId()
-        if (last != null && devices.none { it.device.address == last }) registrations.removePrinter(last)
-        val selected = last?.takeIf { id -> devices.any { it.device.address == id } }
-            ?: mutableState.value.selectedPeerId?.takeIf { id -> devices.any { it.device.address == id } }
-            ?: devices.firstOrNull()?.device?.address
+        log(LogLevel.INFO, "discovery", "PAIRED_DEVICES_LOADED count=${devices.size}")
+
+        // Restore persistent evidence before deciding whether the selected device changed.
+        val restored = devices.associate { printer ->
+            val record = registrations.registration(printer.device.address)
+            val uuids = printer.cachedServiceUuids.ifEmpty { record?.serviceUuids.orEmpty().mapNotNull { runCatching { java.util.UUID.fromString(it) }.getOrNull() }.toSet() }
+            if (uuids.isNotEmpty()) log(LogLevel.INFO, "discovery", "SDP_CACHE_HIT")
+            if (record?.compatibility == CompatibilityState.PROTOCOL_VERIFIED) log(LogLevel.INFO, "registration", "PRINTER_REGISTRATION_RESTORED protocol evidence available")
+            val observed = PrinterIdentificationResult.fromEvidence(printer.name, uuids, false, null, record?.confirmedModel ?: registrations.confirmedModel(printer.device.address))
+            val identification = mergeVerificationState(printer.device.address, printer.device.address, record?.restoredIdentification(), observed) ?: observed
+            printer.device.address to (uuids to identification)
+        }.toMutableMap()
+        var verifiedIds = restored.filterValues { it.second.compatibility == CompatibilityState.PROTOCOL_VERIFIED }.keys.toList()
+        var candidateIds = restored.filterValues { it.second.compatibility == CompatibilityState.SERVICE_MATCHED || it.second.compatibility == CompatibilityState.CANDIDATE }.keys.toList()
+
+        // Query only plausible/partial candidates with no complete cached service set. Never send SPP here.
+        val sdpEligible = devices.filter { printer ->
+            val (uuids, identification) = restored.getValue(printer.device.address)
+                identification.compatibility != CompatibilityState.PROTOCOL_VERIFIED && printer.device.address !in automaticSdpAttempts &&
+                registrations.canAutomaticallyQuerySdp(printer.device.address) &&
+                !(PrinterProfileRegistry.PD221.capabilities.oppUuid in uuids && PrinterProfileRegistry.PD221.capabilities.sppUuid in uuids) &&
+                (printer.isPd221Candidate || printer.name.contains("pocket", true) || printer.name.contains("photo", true) ||
+                    printer.name.contains("printer", true) || printer.deviceClass?.let { (it and 0x1f00) == 0x0600 } == true ||
+                    uuids.contains(PrinterProfileRegistry.PD221.capabilities.oppUuid) || uuids.contains(PrinterProfileRegistry.PD221.capabilities.sppUuid))
+        }.let { eligible ->
+            if (eligible.isNotEmpty() || verifiedIds.isNotEmpty() || candidateIds.isNotEmpty()) eligible.take(MAX_AUTOMATIC_SDP_QUERIES)
+            else devices.filter { printer ->
+                printer.device.address !in automaticSdpAttempts && registrations.canAutomaticallyQuerySdp(printer.device.address) &&
+                    restored.getValue(printer.device.address).first.isEmpty()
+            }.take(1)
+        }
+        for (printer in sdpEligible) {
+            automaticSdpAttempts += printer.device.address
+            registrations.markAutomaticSdpAttempt(printer.device.address)
+            try {
+                log(LogLevel.INFO, "discovery", "SDP_QUERY_STARTED for plausible paired candidate")
+                val result = bluetooth.querySdp(printer, AUTOMATIC_SDP_TIMEOUT_MS)
+                val uuids = result.uuids.mapNotNull { runCatching { java.util.UUID.fromString(it) }.getOrNull() }.toSet()
+                val identification = PrinterIdentificationResult.fromEvidence(printer.name, uuids, false, null, registrations.confirmedModel(printer.device.address))
+                restored[printer.device.address] = uuids to identification
+                if (identification.compatibility == CompatibilityState.SERVICE_MATCHED) candidateIds = (candidateIds + printer.device.address).distinct()
+                log(if (result.isStaleOrTimedOut) LogLevel.WARNING else LogLevel.INFO, "discovery", "SDP_QUERY_COMPLETED uuidCount=${uuids.size} stale=${result.isStaleOrTimedOut}")
+            } catch (failure: Throwable) {
+                if (failure is CancellationException) throw failure
+                log(LogLevel.WARNING, "discovery", "SDP lookup unavailable; candidate remains unconfirmed", error = failure.javaClass.simpleName)
+            }
+        }
+        verifiedIds = devices.map { it.device.address }.filter { id -> restored[id]?.second?.compatibility == CompatibilityState.PROTOCOL_VERIFIED }
+        candidateIds = devices.map { it.device.address }.filter { id ->
+            val c = restored[id]?.second?.compatibility
+            c == CompatibilityState.SERVICE_MATCHED || c == CompatibilityState.CANDIDATE
+        }.toMutableList().apply {
+            // v0.2.0-alpha.1 stored only last ID/model. Keep it as an unverified registration candidate,
+            // never as verified evidence, so the user can complete the new checks after updating.
+            if (last != null && devices.any { it.device.address == last } && last !in verifiedIds && last !in this) add(last)
+        }
+        val selected = choosePrinterId(verifiedIds, candidateIds, last, mutableState.value.selectedPeerId)
+        val oldIdentification = mutableState.value.identification
         mutableState.update { current ->
             val changed = selected != current.selectedPeerId
             val printer = selected?.let { id -> devices.firstOrNull { it.device.address == id } }
+            val evidence = printer?.let { restored[it.device.address] }
+            val mergedIdentification = mergeVerificationState(current.selectedPeerId, selected, current.identification, evidence?.second)
             current.copy(
                 printers = devices,
                 selectedPeerId = selected,
-                identification = printer?.let { PrinterIdentificationResult.fromEvidence(it.name, it.cachedServiceUuids, false, null, registrations.confirmedModel(it.device.address)) },
+                selectedPrinterCustomName = printer?.let { registrations.customName(it.device.address) },
+                identification = mergedIdentification,
+                discoveryStatus = when {
+                    selected == null && devices.isEmpty() -> "No paired printer found; pair a printer in Android Bluetooth settings"
+                    selected == null && verifiedIds.size > 1 -> "Several verified printers found; choose one"
+                    selected == null && candidateIds.size > 1 -> "Several compatible candidates found; choose a device to register"
+                    selected != null && evidence?.second?.compatibility == CompatibilityState.PROTOCOL_VERIFIED -> "Verified printer restored"
+                    selected != null -> "Candidate found; registration and compatibility check required"
+                    else -> "No compatible printer candidate found"
+                },
+                registrationComplete = evidence?.second?.compatibility == CompatibilityState.PROTOCOL_VERIFIED,
+                candidatePeerIds = candidateIds.toSet(),
+                verifiedPeerIds = verifiedIds.toSet(),
                 sdpUuids = if (changed) null else current.sdpUuids,
                 sdpNote = if (changed) null else current.sdpNote,
                 oppConnected = if (changed) null else current.oppConnected,
@@ -136,14 +223,38 @@ class DiagnosticViewModel(application: Application) : AndroidViewModel(applicati
                 deviceInfo = if (changed) null else current.deviceInfo,
             )
         }
-        log(LogLevel.INFO, "device", "Loaded ${devices.size} paired device(s)")
-        val savedId = registrations.lastPrinterId()
-        val saved = devices.firstOrNull { it.device.address == savedId }
-        if (saved != null && activeOpp == null && activeSpp == null) connectSavedPrinter(saved)
+        val newIdentification = mutableState.value.identification
+        if (oldIdentification?.compatibility != newIdentification?.compatibility) {
+            log(LogLevel.INFO, "discovery", "VERIFICATION_STATE_CHANGED ${oldIdentification?.compatibility ?: CompatibilityState.UNKNOWN} → ${newIdentification?.compatibility ?: CompatibilityState.UNKNOWN} reason=paired-device evidence restore")
+        }
+        restored[selected]?.first?.takeIf { selected != null }?.let { uuids -> mutableState.update { it.copy(sdpUuids = uuids.map(java.util.UUID::toString)) } }
+        if (candidateIds.isNotEmpty()) log(LogLevel.INFO, "discovery", "PRINTER_CANDIDATE_FOUND count=${candidateIds.size}")
+        if (devices.size > verifiedIds.size + candidateIds.size) log(LogLevel.INFO, "discovery", "CANDIDATE_FILTERED count=${devices.size - verifiedIds.size - candidateIds.size} reason=no sufficient service/model evidence")
+        log(LogLevel.INFO, "discovery", "AUTO_SELECTION_COMPLETED verified=${verifiedIds.size} candidates=${candidateIds.size} selected=${selected != null}")
+        val saved = selected?.takeIf { it in verifiedIds }?.let { id -> devices.firstOrNull { it.device.address == id } }
+        if (saved != null && shouldAutoConnectRegisteredPrinter(
+                restored.getValue(saved.device.address).second.compatibility,
+                mutableState.value.permissionGranted,
+                isForeground && allowAutoReconnect,
+                activeOpp != null || activeSpp != null,
+            )) {
+            mutableState.update { it.copy(autoConnectAttempted = true) }
+            log(LogLevel.INFO, "auto-connect", "AUTO_CONNECT_STARTED reason=verified registered printer")
+            connectSavedPrinter(saved)
+        } else {
+            val reason = when {
+                selected == null -> "no unambiguous verified printer"
+                restored[selected]?.second?.compatibility != CompatibilityState.PROTOCOL_VERIFIED -> "candidate requires user-approved registration"
+                activeOpp != null || activeSpp != null -> "connection already active"
+                !allowAutoReconnect -> "lifecycle policy disabled auto-connect"
+                else -> "permission or foreground unavailable"
+            }
+            log(LogLevel.INFO, "auto-connect", "AUTO_CONNECT_SKIPPED reason=$reason")
+        }
     }
 
     private suspend fun connectSavedPrinter(printer: PairedPrinter) {
-        mutableState.update { it.copy(activeConnectionStatus = "Connecting to saved verified printer") }
+        mutableState.update { it.copy(activeConnectionStatus = "Connecting to saved verified printer", autoConnectAttempted = true) }
         var opp: BluetoothSocketConnection? = null
         var spp: BluetoothSocketConnection? = null
         try {
@@ -152,7 +263,9 @@ class DiagnosticViewModel(application: Application) : AndroidViewModel(applicati
             activeOpp = opp
             activeSpp = spp
             registrations.setLastPrinterId(printer.device.address)
+            registrations.recordConnected(printer.device.address)
             mutableState.update { it.copy(activeConnectionStatus = "Connected on OPP and SPP; no protocol command sent") }
+            log(LogLevel.SUCCESS, "auto-connect", "AUTO_CONNECT_SUCCEEDED; no print or state-changing command sent", validation = "HARDWARE_VERIFIED")
         } catch (cancelled: CancellationException) {
             runCatching { spp?.close() }
             runCatching { opp?.close() }
@@ -165,16 +278,19 @@ class DiagnosticViewModel(application: Application) : AndroidViewModel(applicati
             activeOpp = null
             activeSpp = null
             mutableState.update { it.copy(activeConnectionStatus = "Connection failed; select another paired printer") }
+            log(LogLevel.WARNING, "auto-connect", "AUTO_CONNECT_FAILED; no automatic retries", error = failure.javaClass.simpleName)
             log(LogLevel.WARNING, "auto-connect", "Saved printer connection failed; no automatic retries", error = failure.javaClass.simpleName)
         }
     }
 
     private fun closeActiveConnections() {
+        val wasConnected = activeSpp != null || activeOpp != null
         runCatching { activeSpp?.close() }
         runCatching { activeOpp?.close() }
         activeSpp = null
         activeOpp = null
         mutableState.update { it.copy(activeConnectionStatus = "Disconnected") }
+        if (wasConnected) log(LogLevel.INFO, "connection", "CONNECTION_CLOSED; sockets released")
     }
 
     fun searchNewDevices() = runAction("Bluetooth search") {
@@ -193,17 +309,31 @@ class DiagnosticViewModel(application: Application) : AndroidViewModel(applicati
         mutableState.update { current ->
             val printer = current.printers.firstOrNull { it.device.address == peerId }
             current.copy(selectedPeerId = peerId, sdpUuids = null, sdpNote = null, oppConnected = null, sppConnected = null, sequentialResult = null, obexResult = null, deviceInfo = null,
-                identification = printer?.let { PrinterIdentificationResult.fromEvidence(it.name, it.cachedServiceUuids, false, null, registrations.confirmedModel(peerId)) })
+                selectedPrinterCustomName = printer?.let { registrations.customName(peerId) },
+                identification = printer?.let {
+                    val saved = registrations.registration(peerId)
+                    val observed = PrinterIdentificationResult.fromEvidence(it.name, it.cachedServiceUuids, false, null, saved?.confirmedModel ?: registrations.confirmedModel(peerId))
+                    mergeVerificationState(peerId, peerId, saved?.restoredIdentification(), observed) ?: observed
+                },
+                registrationComplete = registrations.registration(peerId)?.compatibility == CompatibilityState.PROTOCOL_VERIFIED,
+                discoveryStatus = if (registrations.registration(peerId)?.compatibility == CompatibilityState.PROTOCOL_VERIFIED) "Verified printer selected" else "Compatibility registration needed")
         }
     }
 
     fun querySdp() = withSelected("SDP") { printer ->
         val started = System.currentTimeMillis()
+        log(LogLevel.INFO, "SDP", "SDP_QUERY_STARTED by user")
         val result = bluetooth.querySdp(printer)
         mutableState.update { current ->
             val uuids = result.uuids.mapNotNull { runCatching { java.util.UUID.fromString(it) }.getOrNull() }.toSet()
-            current.copy(sdpUuids = result.uuids, sdpNote = if (result.isStaleOrTimedOut) "SDP timeout; cached UUIDs shown if available" else "Fresh ACTION_UUID result", identification = PrinterIdentificationResult.fromEvidence(current.selectedPrinter?.name, uuids, false, null, registrations.confirmedModel(current.selectedPeerId.orEmpty())))
+            val id = current.selectedPeerId
+            val saved = id?.let(registrations::registration)
+            val observed = if (saved?.compatibility == CompatibilityState.PROTOCOL_VERIFIED) saved.restoredIdentification()
+                else PrinterIdentificationResult.fromEvidence(current.selectedPrinter?.name, uuids, false, null, saved?.confirmedModel ?: id?.let(registrations::confirmedModel))
+            val identification = mergeVerificationState(id, current.selectedPeerId, current.identification, observed)
+            current.copy(sdpUuids = result.uuids, sdpNote = if (result.isStaleOrTimedOut) "SDP timeout; cached UUIDs shown if available" else "Fresh ACTION_UUID result", identification = identification)
         }
+        log(if (result.isStaleOrTimedOut) LogLevel.WARNING else LogLevel.INFO, "SDP", "SDP_QUERY_COMPLETED uuidCount=${result.uuids.size} stale=${result.isStaleOrTimedOut}")
         log(if (result.isStaleOrTimedOut) LogLevel.WARNING else LogLevel.SUCCESS, "SDP", "UUID query returned ${result.uuids.size} UUID(s)", duration = System.currentTimeMillis() - started, validation = if (result.isStaleOrTimedOut) "UNKNOWN" else "HARDWARE_VERIFIED")
     }
 
@@ -239,6 +369,7 @@ class DiagnosticViewModel(application: Application) : AndroidViewModel(applicati
     /** Called only by the positive action in the explicit user confirmation dialog. */
     fun requestDeviceInfoOnce() = withSelected("SPP device-info") { printer ->
         val started = System.currentTimeMillis()
+        val previousCompatibility = mutableState.value.identification?.compatibility ?: CompatibilityState.UNKNOWN
         val tx = SppDeviceInfoProtocol.deviceInfoRequest()
         log(LogLevel.INFO, "SPP", "Starting one user-approved device-info query")
         try {
@@ -246,9 +377,16 @@ class DiagnosticViewModel(application: Application) : AndroidViewModel(applicati
             val masked = SppDeviceInfoProtocol.maskMac(result.rawResponse)
             val serviceIds = mutableState.value.sdpUuids.orEmpty().mapNotNull { runCatching { java.util.UUID.fromString(it) }.getOrNull() }.toSet()
             val allExchanges = mutableState.value.sequentialResult?.let { it.oppConnected && it.sppConnected } == true && mutableState.value.obexResult?.let { it.connectResponseCode == 0xA0 && it.disconnectResponseCode == 0xA0 } == true
-            val identification = PrinterIdentificationResult.fromEvidence(printer.name, serviceIds, allExchanges, result.rawResponse, registrations.confirmedModel(printer.device.address))
+            val observedServices = serviceIds + RfcommService.OPP.uuid + RfcommService.SPP.uuid
+            val identification = PrinterIdentificationResult.fromEvidence(printer.name, observedServices, allExchanges, result.rawResponse, registrations.confirmedModel(printer.device.address))
             mutableState.update { it.copy(deviceInfo = result.deviceInfo.copy(maskedMac = "**:**:**:**:**:**", validationLevel = ValidationLevel.HARDWARE_VERIFIED), identification = identification) }
-            if (identification.compatibility == CompatibilityState.PROTOCOL_VERIFIED) registrations.setLastPrinterId(printer.device.address)
+            if (identification.compatibility == CompatibilityState.PROTOCOL_VERIFIED) {
+                registrations.recordVerified(printer.device.address, printer.name, observedServices, result.rawResponse, registrations.confirmedModel(printer.device.address))
+                registrations.setLastPrinterId(printer.device.address)
+                mutableState.update { it.copy(registrationComplete = true, discoveryStatus = "Protocol verified and registration saved") }
+                log(LogLevel.SUCCESS, "registration", "PRINTER_REGISTRATION_SAVED; verification evidence persisted", validation = "HARDWARE_VERIFIED")
+                log(LogLevel.INFO, "registration", "VERIFICATION_STATE_CHANGED $previousCompatibility → PROTOCOL_VERIFIED reason=validated user-approved device-info response")
+            }
             log(LogLevel.SUCCESS, "SPP", "Complete device-info response parsed; battery kept as raw value", tx = tx.hex(), rx = masked.hex(), duration = System.currentTimeMillis() - started, validation = "HARDWARE_VERIFIED")
         } catch (failure: IncompleteSppResponseException) {
             log(LogLevel.WARNING, "SPP", failure.message ?: "Incomplete response; not parsed", tx = tx.hex(), rx = SppDeviceInfoProtocol.maskMac(failure.rawResponse).hexOrNull(), duration = System.currentTimeMillis() - started, error = "Incomplete response; no retry sent", validation = "HARDWARE_VERIFIED")
@@ -325,13 +463,94 @@ class DiagnosticViewModel(application: Application) : AndroidViewModel(applicati
     fun confirmSelectedPd221() {
         val printer = mutableState.value.selectedPrinter ?: return
         registrations.setConfirmedModel(printer.device.address, "PD221")
+        val saved = registrations.registration(printer.device.address)
         val ids = mutableState.value.sdpUuids.orEmpty().mapNotNull { runCatching { java.util.UUID.fromString(it) }.getOrNull() }.toSet()
-        val verified = mutableState.value.sequentialResult?.let { it.oppConnected && it.sppConnected } == true && mutableState.value.obexResult?.let { it.connectResponseCode == 0xA0 && it.disconnectResponseCode == 0xA0 } == true
-        mutableState.update { it.copy(identification = PrinterIdentificationResult.fromEvidence(printer.name, ids, verified, null, userConfirmedModel = "PD221")) }
+        mutableState.update { it.copy(identification = saved?.restoredIdentification() ?: PrinterIdentificationResult.fromEvidence(printer.name, ids, false, null, userConfirmedModel = "PD221")) }
     }
-    fun forgetPrinters() { allowAutoReconnect = false; closeActiveConnections(); registrations.clear(); mutableState.update { it.copy(identification = null) } }
-    fun exportJson(): String = DiagnosticExporter.toJson(mutableState.value, mutableLogs.value)
-    fun exportText(): String = DiagnosticExporter.toText(mutableState.value, mutableLogs.value)
+    fun setSelectedPrinterCustomName(name: String?) {
+        val id = mutableState.value.selectedPeerId ?: return
+        registrations.setCustomName(id, name)
+        mutableState.update { it.copy(selectedPrinterCustomName = registrations.customName(id)) }
+    }
+
+    /** One explicit user-approved registration pass. Device-info is queried exactly once and never retried. */
+    fun registerSelectedPrinter(confirmPd221: Boolean) = runAction("Register printer") {
+        val printer = mutableState.value.selectedPrinter ?: error("Select a paired candidate first")
+        val previousCompatibility = mutableState.value.identification?.compatibility ?: CompatibilityState.UNKNOWN
+        closeActiveConnections()
+        mutableState.update { it.copy(discoveryStatus = "Checking services and protocols…", registrationComplete = false) }
+        log(LogLevel.INFO, "registration", "PRINTER_REGISTRATION_STARTED; target selected by user")
+        var services = printer.cachedServiceUuids
+        try {
+            log(LogLevel.INFO, "registration", "SDP_QUERY_STARTED")
+            val sdp = bluetooth.querySdp(printer, REGISTRATION_SDP_TIMEOUT_MS)
+            services = services + sdp.uuids.mapNotNull { runCatching { java.util.UUID.fromString(it) }.getOrNull() }
+            mutableState.update { it.copy(sdpUuids = services.map(java.util.UUID::toString), sdpNote = if (sdp.isStaleOrTimedOut) "SDP timed out; using available evidence" else "Fresh ACTION_UUID result") }
+            log(if (sdp.isStaleOrTimedOut) LogLevel.WARNING else LogLevel.SUCCESS, "registration", "SDP_QUERY_COMPLETED count=${services.size}")
+        } catch (failure: Throwable) {
+            if (failure is CancellationException) throw failure
+            log(LogLevel.WARNING, "registration", "SDP unavailable; continue with explicit RFCOMM checks", error = failure.javaClass.simpleName)
+        }
+
+        var oppOk = false
+        var sppOk = false
+        var obexResult: ObexDiagnosticResult? = null
+        var info: SppDeviceInfo? = null
+        var rawInfo: ByteArray? = null
+        try {
+            oppOk = runner.connectionCheck(printer.device.address, RfcommService.OPP.uuid.toString())
+            log(if (oppOk) LogLevel.SUCCESS else LogLevel.ERROR, "registration", "OPP RFCOMM ${if (oppOk) "connected" else "failed"}", validation = "HARDWARE_VERIFIED")
+            sppOk = runner.connectionCheck(printer.device.address, RfcommService.SPP.uuid.toString())
+            log(if (sppOk) LogLevel.SUCCESS else LogLevel.ERROR, "registration", "SPP RFCOMM ${if (sppOk) "connected" else "failed"}", validation = "HARDWARE_VERIFIED")
+            if (!oppOk || !sppOk) error("Required OPP/SPP RFCOMM checks did not both succeed")
+            val result = runner.obexConnectDisconnect(printer.device.address, RfcommService.OPP.uuid.toString())
+            obexResult = result.copy(validationLevel = ValidationLevel.HARDWARE_VERIFIED)
+            if (result.connectResponseCode != 0xA0 || result.disconnectResponseCode != 0xA0) error("OBEX session did not complete")
+            log(LogLevel.SUCCESS, "registration", "OBEX CONNECT/DISCONNECT verified", validation = "HARDWARE_VERIFIED")
+            log(LogLevel.INFO, "registration", "User-approved single SPP device-info request starting")
+            val response = runner.readDeviceInfo(printer.device.address, RfcommService.SPP.uuid.toString())
+            rawInfo = response.rawResponse
+            info = response.deviceInfo.copy(maskedMac = "**:**:**:**:**:**", validationLevel = ValidationLevel.HARDWARE_VERIFIED)
+            if (!PrinterIdentificationResult.isValidPd221DeviceInfo(response.rawResponse)) error("Device-info response structure was invalid")
+            log(LogLevel.SUCCESS, "registration", "Device-info response structure validated", tx = SppDeviceInfoProtocol.deviceInfoRequest().hex(), rx = SppDeviceInfoProtocol.maskMac(response.rawResponse).hex(), validation = "HARDWARE_VERIFIED")
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Throwable) {
+            mutableState.update { it.copy(discoveryStatus = "Registration incomplete; review connection and retry when ready", activeConnectionStatus = "Disconnected") }
+            log(LogLevel.ERROR, "registration", "Registration did not complete; device-info was not retried", error = failure.javaClass.simpleName)
+            throw failure
+        }
+
+        services = services + RfcommService.OPP.uuid + RfcommService.SPP.uuid
+        if (confirmPd221) registrations.setConfirmedModel(printer.device.address, "PD221")
+        val model = if (confirmPd221) "PD221" else null
+        val identity = PrinterIdentificationResult.fromEvidence(printer.name, services, oppOk && sppOk, rawInfo, model)
+        if (identity.compatibility != CompatibilityState.PROTOCOL_VERIFIED) error("The printer protocol could not be verified")
+        registrations.recordVerified(printer.device.address, printer.name, services, rawInfo, model)
+        registrations.setLastPrinterId(printer.device.address)
+        mutableState.update { it.copy(
+            selectedPeerId = printer.device.address, identification = identity, deviceInfo = info,
+            oppConnected = true, sppConnected = true, obexResult = obexResult,
+            registrationComplete = true, discoveryStatus = "Protocol verified; printer registered",
+        ) }
+        log(LogLevel.SUCCESS, "registration", "PROTOCOL_VERIFIED; registration saved", validation = "HARDWARE_VERIFIED")
+        log(LogLevel.INFO, "registration", "VERIFICATION_STATE_CHANGED $previousCompatibility → PROTOCOL_VERIFIED reason=validated single device-info exchange")
+        connectSavedPrinter(printer)
+    }
+
+    fun forgetPrinters() { allowAutoReconnect = false; closeActiveConnections(); registrations.clear(); mutableState.update { it.copy(identification = null, registrationComplete = false, discoveryStatus = "Printer registrations cleared") }; log(LogLevel.INFO, "registration", "Registered printer records cleared") }
+    fun connectSelectedPrinter() {
+        val printer = mutableState.value.selectedPrinter ?: return
+        if (mutableState.value.identification?.compatibility != CompatibilityState.PROTOCOL_VERIFIED) return
+        allowAutoReconnect = true
+        runAction("Connect") {
+            if (activeOpp != null || activeSpp != null) return@runAction
+            log(LogLevel.INFO, "auto-connect", "AUTO_CONNECT_STARTED reason=user retry")
+            connectSavedPrinter(printer)
+        }
+    }
+    fun exportJson(): String { val snapshot = mutableState.value to mutableLogs.value.toList(); return DiagnosticExporter.toJson(snapshot.first, snapshot.second) }
+    fun exportText(): String { val snapshot = mutableState.value to mutableLogs.value.toList(); return DiagnosticExporter.toText(snapshot.first, snapshot.second) }
 
     private fun withSelected(action: String, block: suspend (PairedPrinter) -> Unit) = runAction(action) {
         val printer = mutableState.value.selectedPrinter ?: error("Select a paired device first")
@@ -380,6 +599,12 @@ class DiagnosticViewModel(application: Application) : AndroidViewModel(applicati
             error = error?.let(DiagnosticPrivacy::redactMacAddresses), validation = validation,
         )
         mutableLogs.update { (it + item).takeLast(300) }
+    }
+
+    private companion object {
+        const val MAX_AUTOMATIC_SDP_QUERIES = 2
+        const val AUTOMATIC_SDP_TIMEOUT_MS = 6_000L
+        const val REGISTRATION_SDP_TIMEOUT_MS = 12_000L
     }
 }
 

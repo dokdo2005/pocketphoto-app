@@ -36,4 +36,4 @@
 
 The user-provided JSON and TXT show successful SDP, OPP RFCOMM, SPP RFCOMM, OPP-held SPP connection, OBEX CONNECT/DISCONNECT, and one consented device-info response on a user-confirmed PD221 whose name candidate was `unknown`. The redacted 32-byte SPP result parsed as status 0, print count 3, battery raw 89, firmware 1.3.2. No paper was loaded; status 0 is not paper-present or ready. SDP/OBEX old `rxHex` values are hex-encoded summaries, not raw packets. The JSON and TXT have different diagnostic IDs, an old exporter bug. No HCI capture or print test exists.
 
-Current app version is 0.2.0-alpha.1 (versionCode 2). It provides image selection and local preparation only. It does not send PUT to the printer.
+Current app version is 0.2.0-alpha.2 (versionCode 3). It adds paired-device discovery recovery, saved verification restoration, and consent-based printer registration and connection. Image selection and local preparation remain available; it does not send PUT to the printer.

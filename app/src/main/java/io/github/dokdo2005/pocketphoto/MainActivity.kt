@@ -17,6 +17,7 @@ import java.io.IOException
 class MainActivity : ComponentActivity() {
     private lateinit var viewModel: DiagnosticViewModel
     private var exportJsonPending = true
+    private var pendingExportContent: String? = null
 
     private val scanPermissionLauncher = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { }
     private val permissionLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -61,8 +62,8 @@ class MainActivity : ComponentActivity() {
                         else scanPermissionLauncher.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION))
                     },
                     onPickImage = { imagePicker.launch(androidx.activity.result.PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
-                    onExportJson = { exportJsonPending = true; createJsonDocumentLauncher.launch(DiagnosticExporter.suggestedBaseName() + ".json") },
-                    onExportText = { exportJsonPending = false; createTextDocumentLauncher.launch(DiagnosticExporter.suggestedBaseName() + ".txt") },
+                    onExportJson = { exportJsonPending = true; pendingExportContent = viewModel.exportJson(); createJsonDocumentLauncher.launch(DiagnosticExporter.suggestedBaseName() + ".json") },
+                    onExportText = { exportJsonPending = false; pendingExportContent = viewModel.exportText(); createTextDocumentLauncher.launch(DiagnosticExporter.suggestedBaseName() + ".txt") },
                 )
             }
         }
@@ -83,11 +84,13 @@ class MainActivity : ComponentActivity() {
 
     private fun writeExport(uri: Uri) {
         try {
-            val content = if (exportJsonPending) viewModel.exportJson() else viewModel.exportText()
+            val content = pendingExportContent ?: if (exportJsonPending) viewModel.exportJson() else viewModel.exportText()
             val output = contentResolver.openOutputStream(uri, "wt") ?: throw IOException("Unable to open selected file")
             output.use { it.write(content.toByteArray(Charsets.UTF_8)) }
+            pendingExportContent = null
             Toast.makeText(this, "Diagnostic report saved", Toast.LENGTH_SHORT).show()
         } catch (_: Exception) {
+            pendingExportContent = null
             Toast.makeText(this, "Could not save diagnostic report", Toast.LENGTH_LONG).show()
         }
     }

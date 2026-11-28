@@ -19,11 +19,13 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -53,6 +55,11 @@ fun DiagnosticScreen(
     val logs by viewModel.logs.collectAsState()
     var showPrinterMenu by remember { mutableStateOf(false) }
     var showDeviceInfoConsent by remember { mutableStateOf(false) }
+    var showRegistrationConsent by remember { mutableStateOf(false) }
+    var confirmModelPd221 by remember { mutableStateOf(false) }
+    var showAdvancedDiagnostics by remember { mutableStateOf(false) }
+    var showPrinterNameDialog by remember { mutableStateOf(false) }
+    var customPrinterName by remember { mutableStateOf("") }
     val selected = state.selectedPrinter
     val canRun = state.permissionGranted && state.bluetoothEnabled == true && selected != null && state.busyAction == null
 
@@ -76,14 +83,77 @@ fun DiagnosticScreen(
         )
     }
 
+    if (showRegistrationConsent) {
+        AlertDialog(
+            onDismissRequest = { showRegistrationConsent = false },
+            title = { Text("Register this printer?") },
+            text = {
+                Column {
+                    Text("This checks SDP, opens and closes OPP/SPP RFCOMM, performs one OBEX CONNECT/DISCONNECT session, then sends the read-only device-info request once. No printing, PUT, settings change, or automatic retry occurs. If the reply is incomplete, the registration is not verified.")
+                    Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                        Checkbox(checked = confirmModelPd221, onCheckedChange = { confirmModelPd221 = it })
+                        Text("I confirm this is an LG Pocket Photo PD221")
+                    }
+                    Text("Leave unchecked if you only want to record protocol compatibility without claiming the exact model.", style = MaterialTheme.typography.bodySmall)
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    showRegistrationConsent = false
+                    viewModel.registerSelectedPrinter(confirmModelPd221)
+                }) { Text("Approve checks and register") }
+            },
+            dismissButton = { TextButton(onClick = { showRegistrationConsent = false }) { Text("Cancel") } },
+        )
+    }
+    if (showPrinterNameDialog) {
+        AlertDialog(
+            onDismissRequest = { showPrinterNameDialog = false },
+            title = { Text("Name this printer") },
+            text = { OutlinedTextField(value = customPrinterName, onValueChange = { customPrinterName = it }, label = { Text("Private name on this phone") }, singleLine = true) },
+            confirmButton = {
+                TextButton(onClick = { viewModel.setSelectedPrinterCustomName(customPrinterName); showPrinterNameDialog = false }) { Text("Save") }
+            },
+            dismissButton = {
+                Row {
+                    TextButton(onClick = { showPrinterNameDialog = false }) { Text("Cancel") }
+                    TextButton(onClick = { viewModel.setSelectedPrinterCustomName(null); showPrinterNameDialog = false }) { Text("Clear name") }
+                }
+            },
+        )
+    }
+
     Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         Column(
             modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Text("Pocket Photo", style = MaterialTheme.typography.headlineMedium)
-            Text("PD221 diagnostic · 0.2.0-alpha.1", style = MaterialTheme.typography.titleMedium)
+            Text("Pocket Photo · 0.2.0-alpha.2", style = MaterialTheme.typography.titleMedium)
             Text("Print transfer remains disabled in this pre-release; actual output is not validated.", style = MaterialTheme.typography.bodyMedium)
+
+            SectionCard("Printer") {
+                Text(state.discoveryStatus.ifBlank { "Looking for a paired compatible printer…" })
+                ValueLine("Status", state.activeConnectionStatus)
+                selected?.let { printer ->
+                    val reg = printer.device.address in state.verifiedPeerIds
+                    ValueLine("Selected", state.selectedPrinterCustomName ?: when {
+                        state.identification?.modelIdentity == io.github.dokdo2005.pocketphoto.ModelIdentity.USER_CONFIRMED -> "LG Pocket Photo PD221"
+                        reg -> "Pocket Photo printer · model unconfirmed"
+                        else -> printer.name.ifBlank { "Unnamed printer candidate" }
+                    })
+                    ValueLine("Compatibility", if (reg) "Protocol verified" else "Check and register required")
+                    TextButton(onClick = { customPrinterName = state.selectedPrinterCustomName.orEmpty(); showPrinterNameDialog = true }) { Text("Set a private printer name") }
+                    if (!reg) Button(onClick = { showRegistrationConsent = true }, enabled = canRun) { Text("Check compatibility and register") }
+                    else if (state.activeConnectionStatus != "Connected on OPP and SPP; no protocol command sent") {
+                        OutlinedButton(onClick = viewModel::connectSelectedPrinter, enabled = canRun) { Text("Connect again") }
+                    }
+                }
+                if (state.candidatePeerIds.isEmpty() && state.verifiedPeerIds.isEmpty()) {
+                    Text("No compatible candidate is selected. Pair the printer in Android Bluetooth settings, then refresh.", style = MaterialTheme.typography.bodySmall)
+                }
+                if (state.busyAction != null) Text("Working: ${state.busyAction}…")
+            }
 
             SectionCard("Photo preparation · transfer locked") {
                 Text("Actual printing is disabled in this prerelease. This only prepares a local JPEG and sends no printer command.")
@@ -109,27 +179,30 @@ fun DiagnosticScreen(
                 if (!state.permissionGranted) Button(onClick = onRequestPermission) { Text("Grant Bluetooth permission") }
                 if (state.permissionGranted && state.bluetoothEnabled != true) Button(onClick = onEnableBluetooth) { Text("Enable Bluetooth in Android settings") }
                 if (state.permissionGranted) OutlinedButton(onClick = viewModel::refreshPairedDevices, enabled = state.busyAction == null) { Text("Refresh paired devices") }
-                if (state.permissionGranted) OutlinedButton(onClick = onRequestScanPermission) { Text("Allow permission for new device search") }
-                if (state.permissionGranted) Button(onClick = viewModel::searchNewDevices, enabled = state.busyAction == null) { Text(if (state.searching) "Searching…" else "Search nearby devices") }
-                if (state.discoveredDevices.isNotEmpty()) {
-                    Text("Nearby devices must be paired in Android Bluetooth settings before diagnostics.")
-                    state.discoveredDevices.forEach { ValueLine("Found", "${it.name} · ${if (it.isPd221Candidate) "name candidate only" else "unknown model"}") }
+                if (showAdvancedDiagnostics) {
+                    if (state.permissionGranted) OutlinedButton(onClick = onRequestScanPermission) { Text("Allow permission for new device search") }
+                    if (state.permissionGranted) Button(onClick = viewModel::searchNewDevices, enabled = state.busyAction == null) { Text(if (state.searching) "Searching…" else "Search nearby devices") }
+                    if (state.discoveredDevices.isNotEmpty()) {
+                        Text("Nearby devices must be paired in Android Bluetooth settings before diagnostics.")
+                        state.discoveredDevices.forEach { ValueLine("Found", "${it.name} · ${if (it.isPd221Candidate) "name candidate only" else "unknown model"}") }
+                    }
                 }
                 state.permissionMessage?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             }
 
-            SectionCard("Paired printer") {
+            SectionCard("Printer selection") {
                 if (!state.permissionGranted) {
                     Text("Grant Nearby devices permission to list already paired devices.")
                 } else if (state.printers.isEmpty()) {
                     Text("No paired devices loaded. Pair the PD221 in Android Bluetooth settings, then refresh.")
                 } else {
-                    val selectedLabel = selected?.let(::printerLabel) ?: "Choose paired device"
-                    OutlinedButton(onClick = { showPrinterMenu = true }) { Text(selectedLabel) }
+                    val printerOptions = if (showAdvancedDiagnostics) state.printers else state.printers.filter { it.device.address in state.candidatePeerIds || it.device.address in state.verifiedPeerIds }
+                    val selectedLabel = selected?.let { printerLabel(it, state) } ?: "Choose compatible printer"
+                    OutlinedButton(onClick = { showPrinterMenu = true }, enabled = printerOptions.isNotEmpty()) { Text(selectedLabel) }
                     DropdownMenu(expanded = showPrinterMenu, onDismissRequest = { showPrinterMenu = false }) {
-                        state.printers.forEach { printer ->
+                        printerOptions.forEach { printer ->
                             DropdownMenuItem(
-                                text = { Text(printerLabel(printer)) },
+                                text = { Text(printerLabel(printer, state)) },
                                 onClick = {
                                     showPrinterMenu = false
                                     viewModel.selectPrinter(printer.device.address)
@@ -138,19 +211,20 @@ fun DiagnosticScreen(
                         }
                     }
                     selected?.let {
-                        ValueLine("Candidate", if (it.isPd221Candidate) "PD221 name match; compatibility not verified" else "Not identified as PD221")
+                        ValueLine("Candidate", if (it.device.address in state.verifiedPeerIds) "Protocol verified" else if (it.device.address in state.candidatePeerIds) "Compatibility candidate" else "Unverified diagnostic device")
                         ValueLine("Pairing", "Bonded")
                         ValueLine("Saved connection", state.activeConnectionStatus)
                         ValueLine("Bluetooth Class", it.deviceClass?.toString() ?: "not available")
                         state.identification?.let { ValueLine("Compatibility", "${it.compatibility} · ${it.reason}") }
                         state.identification?.let { ValueLine("Model identity", "${it.modelIdentity}; print validation ${it.printValidation}") }
-                        TextButton(onClick = viewModel::confirmSelectedPd221) { Text("Confirm selected device is PD221") }
+                        if (showAdvancedDiagnostics) TextButton(onClick = viewModel::confirmSelectedPd221) { Text("Confirm selected device is PD221") }
                         TextButton(onClick = viewModel::forgetPrinters) { Text("Forget saved printer selection") }
                     }
                 }
             }
 
-            SectionCard("SDP and RFCOMM") {
+            OutlinedButton(onClick = { showAdvancedDiagnostics = !showAdvancedDiagnostics }) { Text(if (showAdvancedDiagnostics) "Hide advanced diagnostics" else "Advanced diagnostics") }
+            if (showAdvancedDiagnostics) SectionCard("SDP and RFCOMM") {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(onClick = viewModel::querySdp, enabled = canRun) { Text("Query SDP") }
                     OutlinedButton(onClick = viewModel::testOppConnection, enabled = canRun) { Text("OPP connect") }
@@ -172,7 +246,7 @@ fun DiagnosticScreen(
                 }
             }
 
-            SectionCard("SPP device information") {
+            if (showAdvancedDiagnostics) SectionCard("SPP device information") {
                 Text("The query is sent only after you confirm the one-time prompt. No automatic retry.")
                 Button(onClick = { showDeviceInfoConsent = true }, enabled = canRun) { Text("Review and request once") }
                 state.deviceInfo?.let { info ->
@@ -188,7 +262,7 @@ fun DiagnosticScreen(
                 }
             }
 
-            SectionCard("Diagnostic log") {
+            if (showAdvancedDiagnostics) SectionCard("Diagnostic log") {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(onClick = viewModel::stopDiagnostic, enabled = state.busyAction != null) { Text("Stop") }
                     TextButton(onClick = viewModel::clearLogs) { Text("Clear") }
@@ -229,5 +303,9 @@ private fun ValueLine(label: String, value: String) {
     }
 }
 
-private fun printerLabel(printer: PairedPrinter): String =
-    "${printer.name} · ${if (printer.isPd221Candidate) "PD221 candidate" else "other"}"
+private fun printerLabel(printer: PairedPrinter, state: io.github.dokdo2005.pocketphoto.DiagnosticUiState): String =
+    "${printer.name} · ${when (printer.device.address) {
+        in state.verifiedPeerIds -> "registered compatible"
+        in state.candidatePeerIds -> "candidate"
+        else -> "diagnostic only"
+    }}"

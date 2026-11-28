@@ -111,8 +111,8 @@ jobs:
           bash scripts/verify-apk.sh
           --apk app/build/outputs/apk/debug/app-debug.apk
           --expected-application-id io.github.dokdo2005.pocketphoto
-          --expected-version-name 0.2.0-alpha.1
-          --expected-version-code 2
+          --expected-version-name 0.2.0-alpha.2
+          --expected-version-code 3
 
   publish-release:
     name: Publish signed release APK
@@ -165,12 +165,16 @@ jobs:
             echo 'Repository Actions variable RELEASE_CERT_SHA256 must be a 64-digit SHA-256 fingerprint.' >&2
             exit 1
           fi
+          if [[ "$pinned_certificate" != '970656aa42132a5da6384ae4f31a65fb62d8db7cca9eb374df23b06947a6bc14' ]]; then
+            echo 'RELEASE_CERT_SHA256 does not match the established v0.2.0-alpha.1 fixed release certificate.' >&2
+            exit 1
+          fi
           if [[ ! "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-alpha\.[0-9]+$ ]]; then
             echo 'Release tag must be a versioned alpha tag.' >&2
             exit 1
           fi
-          if [[ "${RELEASE_TAG#v}" != '0.2.0-alpha.1' ]]; then
-            echo 'This workflow is currently configured only for v0.2.0-alpha.1.' >&2
+          if [[ "${RELEASE_TAG#v}" != '0.2.0-alpha.2' ]]; then
+            echo 'This workflow is currently configured only for v0.2.0-alpha.2.' >&2
             exit 1
           fi
           if [[ "$RELEASE_TAG" != "$CURRENT_REF_NAME" ]]; then
@@ -219,9 +223,10 @@ jobs:
           bash scripts/verify-apk.sh
           --apk app/build/outputs/apk/release/app-release.apk
           --expected-application-id io.github.dokdo2005.pocketphoto
-          --expected-version-name 0.2.0-alpha.1
-          --expected-version-code 2
+          --expected-version-name 0.2.0-alpha.2
+          --expected-version-code 3
           --expected-tag "$RELEASE_TAG"
+          --expected-certificate-sha256 970656aa42132a5da6384ae4f31a65fb62d8db7cca9eb374df23b06947a6bc14
           --legacy-certificate-sha256 4ac91027afeb38b5fd1b799df2c2490ec8a36da4c067e33b15512d1485c98704
           --release
 
@@ -235,9 +240,9 @@ jobs:
           prerelease: true
           generate_release_notes: false
           body: |
-            Signed Android pre-release with protocol-based printer discovery and registration, saved-printer auto-connect, local image selection and preview, and virtual OBEX PUT testing.
+            Fixes paired printer discovery and verification-state loss, adds a consent-based one-step compatibility registration flow, persists per-printer evidence, and restores verified-printer selection and connection.
 
-            The actual Bluetooth PUT path remains disabled. Printing has not been verified on a physical printer. A successful Bluetooth connection or virtual OBEX PUT test is not evidence of printing. Version 0.1.0-alpha.1 used a temporary Android Debug certificate; uninstall and reinstall may be required for this first fixed-signature release. Future releases must use the same fixed signing key.
+            The actual Bluetooth PUT path remains disabled. Printing has not been verified on a physical printer. A successful Bluetooth connection or virtual OBEX PUT test is not evidence of printing. This release is signed with the same pinned certificate as v0.2.0-alpha.1; an in-place update should be signature-compatible, but device installation has not been verified. Version 0.1.0-alpha.1 used a temporary Android Debug certificate, so uninstall and reinstall may still be required when upgrading directly from v0.1. Future releases must use the same fixed signing key.
 
             APK SHA-256: `${{ steps.verify-release.outputs.apk_sha256 }}`
             Signing certificate SHA-256: `${{ steps.verify-release.outputs.certificate_sha256 }}`
