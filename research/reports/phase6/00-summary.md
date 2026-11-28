@@ -8,4 +8,4 @@ NFC is optional and foreground-only. It selects an existing verified registratio
 
 Battery remains a raw integer with unknown physical unit. The original app prints a percent sign beside positive raw values and uses percentage-like icon thresholds; that is UI behavior evidence, not unit confirmation. Status code 0 is “No error reported” and does not imply paper or print readiness.
 
-Build/test, hosted CI and Release details are recorded in `05-test-results.md` and `06-release-results.md` after verification. Hardware NFC matching remains unverified until tested with the user's phone and PD221.
+Local and hosted build/test results and the published signed Release are recorded in `05-test-results.md` and `06-release-results.md`. Hardware NFC address matching remains unverified until tested with the user's phone and PD221.
