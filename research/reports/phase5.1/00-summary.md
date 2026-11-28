@@ -2,7 +2,7 @@
 
 ## 상태
 
-코드 검토와 로컬 검증은 완료했다. 앱 진단/이미지 준비 APK는 빌드되어 manifest 및 debug 서명 검증을 통과했다. GitHub Actions Run과 v0.2.0-alpha.1 Release는 아직 실행/배포하지 않았다. 기존 Release 인증서와 다른 임의 debug 키로는 업데이트 가능한 배포를 만들 수 없고, 지속 배포 키를 위한 GitHub secrets 확인·등록이 필요하다.
+코드 검토와 로컬 검증은 완료했다. 앱 진단/이미지 준비 APK는 빌드되어 manifest 및 debug 서명 검증을 통과했다. GitHub Actions Run은 성공했다. v0.2.0-alpha.1 Release는 아직 배포하지 않았다. 기존 Release 인증서와 다른 임의 debug 키로는 업데이트 가능한 배포를 만들 수 없고, 지속 배포 키를 위한 GitHub secrets 확인·등록이 필요하다.
 
 ## 검증 결과
 
@@ -13,7 +13,7 @@
 - Android Lint: 오류 0, 경고 18. 모두 P3 의존성 버전 알림 또는 KTX 스타일 제안이다.
 - `lintDebug`, `assembleDebug`, manifest 및 서명 검증 통과.
 - APK SHA-256: `2b8bb0e6151938ce5530c7bbead2a0256e9caad6d8005260b0c2c0cc5cd9017b`.
-- Debug 인증서 SHA-256: `69980dfef98cce307d615a7d4bc95150c0cbfab8d2f94e0ae5524c1d4b86ee8e`.
+- 로컬 Debug 인증서 SHA-256: `69980dfef98cce307d615a7d4bc95150c0cbfab8d2f94e0ae5524c1d4b86ee8e`. CI runner Debug 인증서 SHA-256: `de4f9adfa94db9f8f1ce5ef0cc781caeda5703c431acc33341a86d096a758634`. CI APK SHA-256: `b449874d0c7f3f54718d5f3b8d6f4b129e122d12048b583d4a9a60d581261b39`.
 
 Android Bitmap/Content URI 변환을 구동하는 instrumentation 테스트는 아직 추가 또는 실행하지 않았다. JVM 테스트는 JPEG marker, 크기/MIME 경계, EXIF 판별만 검증한다. 실제 이미지 변환, 프린터 자동 연결 및 인쇄는 하드웨어 검증 전이다.
 

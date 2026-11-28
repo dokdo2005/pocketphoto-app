@@ -14,6 +14,13 @@
 
 ## GitHub 결과
 
-이 변경의 GitHub Actions 실행 URL과 검증 commit은 아직 없다. 로컬 검증을 마쳤지만 push/Actions 실행 전이다. CI가 성공하기 전 GitHub Release APK 확보로 간주하지 않는다. workflow에는 이메일 전송 및 임의 보고서 artifact 정책이 없다.
+- 검증 commit: `0b41b32ae3f2de367bd8dbdc0a4fb8fac790c8db`.
+- GitHub Actions: [run 46129101404](https://github.com/dokdo2005/pocketphoto-app/actions/runs/46129101404) — 성공.
+- Python 테스트, fixture 검사, Gradle 테스트, lint, debug APK 빌드, Manifest/서명 검증 단계 모두 성공.
+- CI 테스트 수: protocol 28, bluetooth 1, app 14 — 총 43개, 실패/오류/skip 0.
+- CI APK SHA-256: `b449874d0c7f3f54718d5f3b8d6f4b129e122d12048b583d4a9a60d581261b39`.
+- CI runner debug certificate SHA-256: `de4f9adfa94db9f8f1ce5ef0cc781caeda5703c431acc33341a86d096a758634`.
+- Run은 main push라 Release job은 skip됐다. APK는 Actions artifact로 보존되지 않았으며, Release APK 다운로드 경로는 아직 없다. 로컬 APK는 `app/build/outputs/apk/debug/app-debug.apk`에 있다.
+- workflow에는 이메일 전송 및 임의 보고서 artifact 정책이 없다.
 
-`v0.2.0-alpha.1` Release는 고정 서명 keys 등록 및 GitHub CI 확인 후에만 배포할 수 있다. 현재 조건으로 tag를 만들지 않았다. Release에는 signed APK verification report, APK SHA, certificate SHA-256, 변경 및 하드웨어 미검증 범위를 포함할 예정이다.
+`v0.2.0-alpha.1` Release는 고정 서명 secrets 등록 후 tag를 만들어 배포할 수 있다. Secrets 등록 여부는 도구에서 확인할 수 없으므로 아직 tag를 만들지 않았다. 현재 조건으로 tag를 만들지 않았다. Release에는 signed APK verification report, APK SHA, certificate SHA-256, 변경 및 하드웨어 미검증 범위를 포함할 예정이다.
