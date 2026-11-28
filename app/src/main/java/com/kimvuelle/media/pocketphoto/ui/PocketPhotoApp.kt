@@ -27,6 +27,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.Switch
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -40,6 +41,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.res.painterResource
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.width
 import androidx.compose.ui.unit.dp
 import com.kimvuelle.media.pocketphoto.BuildConfig
 import com.kimvuelle.media.pocketphoto.DiagnosticViewModel
@@ -53,6 +58,12 @@ import java.util.Date
 
 private enum class AppPage { HOME, EDIT, PREVIEW, PRINTERS, SETTINGS, DIAGNOSTICS }
 enum class AppThemeChoice { SYSTEM, LIGHT, DARK }
+
+internal fun themeChoiceForToggles(useSystemTheme: Boolean, darkTheme: Boolean): AppThemeChoice = when {
+    useSystemTheme -> AppThemeChoice.SYSTEM
+    darkTheme -> AppThemeChoice.DARK
+    else -> AppThemeChoice.LIGHT
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -87,8 +98,13 @@ fun PocketPhotoApp(
     val selected = state.selectedPrinter
     val targetName = state.selectedPrinterCustomName ?: selected?.name?.takeIf(String::isNotBlank) ?: "Pocket Photo · model unconfirmed"
     val connected = state.activeConnectionStatus.startsWith("Connected")
-    val strings = listOf(R.string.home, R.string.edit_photo, R.string.print_preview, R.string.printers, R.string.settings)
-    val pages = listOf(AppPage.HOME, AppPage.EDIT, AppPage.PREVIEW, AppPage.PRINTERS, AppPage.SETTINGS)
+    val strings = listOf(R.string.home, R.string.printers, R.string.settings)
+    val pages = listOf(AppPage.HOME, AppPage.PRINTERS, AppPage.SETTINGS)
+    val iconPairs = listOf(
+        R.drawable.ic_home_filled to R.drawable.ic_home_outlined,
+        R.drawable.ic_print_filled to R.drawable.ic_print_outlined,
+        R.drawable.ic_settings_filled to R.drawable.ic_settings_outlined,
+    )
 
     Scaffold(
         topBar = { TopAppBar(title = { Text(stringResource(when (page) {
@@ -105,7 +121,13 @@ fun PocketPhotoApp(
                     NavigationBarItem(
                         selected = page == item,
                         onClick = { pageName = item.name },
-                        icon = { Text(stringResource(strings[index]).take(1)) },
+                        icon = {
+                            androidx.compose.material3.Icon(
+                                painter = painterResource(if (page == item) iconPairs[index].first else iconPairs[index].second),
+                                contentDescription = null,
+                                modifier = Modifier.size(24.dp),
+                            )
+                        },
                         label = { Text(stringResource(strings[index])) },
                     )
                 }
@@ -380,14 +402,26 @@ private fun SettingsPage(
     nfc: Boolean, onNfc: (Boolean) -> Unit, onLanguage: (String) -> Unit,
     onPermission: () -> Unit, onBluetooth: () -> Unit, onDiagnostics: () -> Unit,
 ) {
+    val useSystemTheme = theme == AppThemeChoice.SYSTEM
+    val darkTheme = when (theme) {
+        AppThemeChoice.SYSTEM -> androidx.compose.foundation.isSystemInDarkTheme()
+        AppThemeChoice.LIGHT -> false
+        AppThemeChoice.DARK -> true
+    }
     LazyColumn(modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        item { Text(stringResource(R.string.theme), style = MaterialTheme.typography.titleLarge) }
         item {
-            listOf(AppThemeChoice.SYSTEM to R.string.system_theme, AppThemeChoice.LIGHT to R.string.light_theme, AppThemeChoice.DARK to R.string.dark_theme).forEach { (value, label) ->
-                Row(verticalAlignment = Alignment.CenterVertically) { Checkbox(theme == value, { onTheme(value) }); Text(stringResource(label)) }
-            }
+            Text(stringResource(R.string.display_settings), style = MaterialTheme.typography.titleLarge)
         }
-        item { Text(stringResource(R.string.language), style = MaterialTheme.typography.titleLarge) }
+        item { SettingsToggleRow(R.string.system_theme, null, useSystemTheme, enabled = true) { onTheme(themeChoiceForToggles(it, darkTheme)) } }
+        item {
+            SettingsToggleRow(
+                label = if (darkTheme) R.string.dark_theme else R.string.light_theme,
+                icon = if (darkTheme) R.drawable.ic_moon else R.drawable.ic_sun,
+                checked = darkTheme,
+                enabled = !useSystemTheme,
+            ) { onTheme(themeChoiceForToggles(useSystemTheme = false, darkTheme = it)) }
+        }
+        item { Text(stringResource(R.string.language), style = MaterialTheme.typography.titleMedium) }
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = { onLanguage("") }) { Text(stringResource(R.string.use_system_language)) }
@@ -395,15 +429,38 @@ private fun SettingsPage(
                 OutlinedButton(onClick = { onLanguage("en") }) { Text(stringResource(R.string.english)) }
             }
         }
-        item { Row(verticalAlignment = Alignment.CenterVertically) { Checkbox(nfc, onNfc); Text(stringResource(R.string.nfc_enabled)) } }
+        item { Text(stringResource(R.string.connection_settings), style = MaterialTheme.typography.titleLarge) }
+        item { SettingsToggleRow(R.string.nfc_enabled, null, nfc, enabled = true, onCheckedChange = onNfc) }
         item { Text(stringResource(R.string.nfc_feedback), style = MaterialTheme.typography.bodySmall) }
+        item { OutlinedButton(onClick = onPermission) { Text(stringResource(R.string.bluetooth_permission)) } }
+        item { OutlinedButton(onClick = onBluetooth) { Text(stringResource(R.string.open_bluetooth_settings)) } }
+        item { OutlinedButton(onClick = onDiagnostics) { Text(stringResource(R.string.advanced_diagnostics)) } }
+        item { Text(stringResource(R.string.app_information), style = MaterialTheme.typography.titleLarge) }
         item { Text(stringResource(R.string.privacy), style = MaterialTheme.typography.bodyMedium) }
         item { Text(stringResource(R.string.about), style = MaterialTheme.typography.titleMedium) }
         item { Text("${BuildConfig.VERSION_NAME} · ${BuildConfig.APPLICATION_ID}", style = MaterialTheme.typography.bodySmall) }
         item { Text(stringResource(R.string.licenses), style = MaterialTheme.typography.bodySmall) }
-        item { OutlinedButton(onClick = onPermission) { Text(stringResource(R.string.bluetooth_permission)) } }
-        item { OutlinedButton(onClick = onBluetooth) { Text(stringResource(R.string.open_bluetooth_settings)) } }
-        item { OutlinedButton(onClick = onDiagnostics) { Text(stringResource(R.string.advanced_diagnostics)) } }
+    }
+}
+
+@Composable
+private fun SettingsToggleRow(
+    label: Int,
+    icon: Int?,
+    checked: Boolean,
+    enabled: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable(enabled = enabled) { onCheckedChange(!checked) }.padding(horizontal = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (icon != null) {
+            androidx.compose.material3.Icon(painterResource(icon), contentDescription = null, modifier = Modifier.size(24.dp))
+            Spacer(Modifier.width(12.dp))
+        }
+        Text(stringResource(label), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, color = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f))
+        Switch(checked = checked, onCheckedChange = onCheckedChange, enabled = enabled)
     }
 }
 

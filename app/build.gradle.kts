@@ -11,8 +11,8 @@ android {
         applicationId = "com.kimvuelle.media.pocketphoto"
         minSdk = libs.versions.min.sdk.get().toInt()
         targetSdk = libs.versions.compile.sdk.get().toInt()
-        versionCode = 6
-        versionName = "0.5.0-alpha.1"
+        versionCode = 7
+        versionName = "0.5.0-alpha.2"
     }
 
     signingConfigs {
