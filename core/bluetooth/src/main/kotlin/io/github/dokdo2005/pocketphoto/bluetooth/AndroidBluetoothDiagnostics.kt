@@ -1,5 +1,6 @@
 package io.github.dokdo2005.pocketphoto.bluetooth
 
+import android.annotation.SuppressLint
 import android.Manifest
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothDevice
@@ -53,6 +54,7 @@ class AndroidBluetoothDiagnostics(context: Context) : io.github.dokdo2005.pocket
         return adapter?.isEnabled ?: false
     }
 
+    @SuppressLint("MissingPermission") // checkConnectPermission() is enforced before every Bluetooth access below.
     fun pairedDevices(): List<PairedPrinter> {
         checkConnectPermission()
         val bt = adapter ?: throw BluetoothDiagnosticException(BluetoothDiagnosticException.Kind.UNSUPPORTED, "Bluetooth is not supported")
@@ -63,6 +65,7 @@ class AndroidBluetoothDiagnostics(context: Context) : io.github.dokdo2005.pocket
         }.sortedWith(compareByDescending<PairedPrinter> { it.isPd221Candidate }.thenBy { it.name.lowercase() })
     }
 
+    @SuppressLint("MissingPermission") // checkConnectPermission() is enforced before SDP calls.
     suspend fun querySdp(printer: PairedPrinter, timeoutMs: Long = 12_000): SdpResult {
         checkConnectPermission()
         ensureEnabled()
@@ -163,6 +166,7 @@ class AndroidBluetoothDiagnostics(context: Context) : io.github.dokdo2005.pocket
         }
     }
 
+    @SuppressLint("MissingPermission") // checkConnectPermission() is enforced before adapter/device calls.
     override suspend fun open(peerId: String, serviceUuid: String, connectTimeoutMs: Long): BluetoothSocketConnection {
         checkConnectPermission()
         val bt = adapter ?: throw BluetoothDiagnosticException(BluetoothDiagnosticException.Kind.UNSUPPORTED, "Bluetooth is not supported")

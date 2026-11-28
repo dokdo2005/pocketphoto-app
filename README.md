@@ -27,6 +27,17 @@ Debug APK: `app/build/outputs/apk/debug/app-debug.apk`.
 
 앱 진단은 사용자가 Android 스마트폰에서 수행한다. Bluetooth 연결 또는 OBEX 세션 성공은 인쇄 성공을 뜻하지 않는다. 이번 버전은 실제 인쇄를 구현하지 않는다.
 
+## Release 및 CI 이메일
+
+`v*` 태그를 push하면 unit tests, Android Lint, APK 빌드와 manifest/signature 검증이 성공한 뒤 GitHub Release에 디버그 APK와 `APK-VERIFICATION.txt`를 올린다. 예:
+
+```bash
+git tag v0.1.0-alpha.1
+git push origin v0.1.0-alpha.1
+```
+
+CI 결과를 메일로 받으려면 저장소 Actions variable `PHASE3_REPORT_EMAIL_ENABLED`를 `true`로 설정하고, `REPORTS_EMAIL_USERNAME` 및 `REPORTS_EMAIL_APP_PASSWORD` secrets를 추가한다. Gmail은 일반 계정 비밀번호 대신 2단계 인증용 App Password를 사용한다. 이메일은 선택 기능이며 전송 실패나 미설정은 테스트/Release 게시를 실패 처리하지 않는다. Pull request에서는 이메일을 보내지 않는다.
+
 ## APK 분석 재현
 
 JDK, Android SDK Build Tools 36, JADX, APKTool이 필요하다.

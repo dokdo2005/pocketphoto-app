@@ -2,8 +2,15 @@ name: Android CI
 
 on:
   push:
+    branches: [main]
+    tags: ['v*']
   pull_request:
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Optional pre-release tag to publish after verification; leave empty for CI only
+        required: false
+        type: string
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -87,32 +94,10 @@ jobs:
         if: always()
         run: python3 scripts/summarize-ci-tests.py
 
-      - name: Upload unit test reports
-        if: always()
-        uses: actions/upload-artifact@v7
-        with:
-          name: pocketphoto-unit-test-reports
-          path: |
-            **/build/test-results/**
-            **/build/reports/tests/**
-          if-no-files-found: warn
-          retention-days: 14
-
       - name: Run Android Lint
         id: lint
         if: always() && steps.android-sdk.outcome == 'success' && steps.wrapper-validation.outcome == 'success'
         run: ./gradlew --no-daemon lintDebug --stacktrace
-
-      - name: Upload Android Lint reports
-        if: always()
-        uses: actions/upload-artifact@v7
-        with:
-          name: pocketphoto-lint-reports
-          path: |
-            **/build/reports/lint-results*
-            **/build/intermediates/lint_vital_partial_results/**
-          if-no-files-found: warn
-          retention-days: 14
 
       - name: Assemble debug APK
         id: apk-build
@@ -121,55 +106,127 @@ jobs:
 
       - name: Verify APK manifest and signature; record SHA-256
         id: apk-verification
-        if: steps.apk-build.outcome == 'success'
-        shell: bash
+        if: always() && steps.apk-build.outcome == 'success'
+        run: bash scripts/verify-debug-apk.sh app/build/outputs/apk/debug/app-debug.apk
+
+      - name: Compose CI report for email
+        id: email-report
+        if: always()
+        env:
+          UNIT_TESTS_OUTCOME: ${{ steps.unit-tests.outcome }}
+          PYTHON_TESTS_OUTCOME: ${{ steps.python-tests.outcome }}
+          FIXTURES_OUTCOME: ${{ steps.fixture-validation.outcome }}
+          LINT_OUTCOME: ${{ steps.lint.outcome }}
+          APK_BUILD_OUTCOME: ${{ steps.apk-build.outcome }}
+          APK_VERIFICATION_OUTCOME: ${{ steps.apk-verification.outcome }}
         run: |
-          set -euo pipefail
-          apk='app/build/outputs/apk/debug/app-debug.apk'
-          test -s "$apk"
+          report="$RUNNER_TEMP/pd221-ci-diagnostics/ci-report.md"
+          mkdir -p "$(dirname "$report")"
           {
-            echo "file=$apk"
-            stat --printf='size_bytes=%s\n' "$apk"
-            echo "application_id=$(apkanalyzer manifest application-id "$apk")"
-            echo "version_name=$(apkanalyzer manifest version-name "$apk")"
-            echo "version_code=$(apkanalyzer manifest version-code "$apk")"
-            echo "min_sdk=$(apkanalyzer manifest min-sdk "$apk")"
-            echo "target_sdk=$(apkanalyzer manifest target-sdk "$apk")"
-            echo '--- Manifest permissions ---'
-            apkanalyzer manifest permissions "$apk"
-            echo '--- aapt badging ---'
-            aapt dump badging "$apk"
-            echo '--- Signature verification ---'
-            apksigner verify --verbose --print-certs "$apk"
-            echo '--- SHA-256 ---'
-            sha256sum "$apk"
-          } | tee app/build/outputs/apk/debug/APK-VERIFICATION.txt
-          apkanalyzer manifest permissions "$apk" > "$RUNNER_TEMP/permissions.txt"
-          grep -q 'android.permission.BLUETOOTH_CONNECT' "$RUNNER_TEMP/permissions.txt"
-          if grep -Eq 'android.permission.(INTERNET|ACCESS_FINE_LOCATION|ACCESS_COARSE_LOCATION|READ_EXTERNAL_STORAGE|WRITE_EXTERNAL_STORAGE)' "$RUNNER_TEMP/permissions.txt"; then
-            echo 'Unexpected network, location, or storage permission in APK' >&2
-            exit 1
+            echo "# Pocket Photo Android CI report"
+            echo
+            echo "- Repository: $GITHUB_REPOSITORY"
+            echo "- Commit: $GITHUB_SHA"
+            echo "- Run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+            echo "- Unit tests: ${UNIT_TESTS_OUTCOME:-not run}"
+            echo "- Python protocol tools: ${PYTHON_TESTS_OUTCOME:-not run}"
+            echo "- Protocol fixtures: ${FIXTURES_OUTCOME:-not run}"
+            echo "- Android Lint: ${LINT_OUTCOME:-not run}"
+            echo "- APK build: ${APK_BUILD_OUTCOME:-not run}"
+            echo "- APK verification: ${APK_VERIFICATION_OUTCOME:-not run}"
+            echo
+            echo '## Gradle unit tests'
+            cat "$RUNNER_TEMP/pd221-ci-diagnostics/test-summary.md" 2>/dev/null || echo 'No JUnit summary was produced.'
+            if [[ -f app/build/outputs/apk/debug/APK-VERIFICATION.txt ]]; then
+              echo
+              echo '## APK verification'
+              cat app/build/outputs/apk/debug/APK-VERIFICATION.txt
+            fi
+            if [[ -f app/build/reports/lint-results-debug.txt ]]; then
+              echo
+              echo '## Lint findings'
+              cat app/build/reports/lint-results-debug.txt
+            fi
+          } > "$report"
+          cat "$report" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Email CI report (optional)
+        id: send-email
+        if: always() && github.event_name != 'pull_request' && vars.PHASE3_REPORT_EMAIL_ENABLED == 'true'
+        continue-on-error: true
+        uses: dawidd6/action-send-mail@v23
+        with:
+          server_address: smtp.gmail.com
+          server_port: 465
+          secure: true
+          username: ${{ secrets.REPORTS_EMAIL_USERNAME }}
+          password: ${{ secrets.REPORTS_EMAIL_APP_PASSWORD }}
+          from: ${{ secrets.REPORTS_EMAIL_USERNAME }}
+          to: dokdo2005.dev@gmail.com
+          subject: "Pocket Photo CI — ${{ github.ref_name }} — ${{ job.status }}"
+          body: file://${{ runner.temp }}/pd221-ci-diagnostics/ci-report.md
+
+      - name: Record optional email outcome
+        if: always()
+        env:
+          EMAIL_OUTCOME: ${{ steps.send-email.outcome }}
+          EMAIL_ENABLED: ${{ vars.PHASE3_REPORT_EMAIL_ENABLED }}
+        run: |
+          if [[ "$EMAIL_ENABLED" == 'true' ]]; then
+            echo "Optional report email: ${EMAIL_OUTCOME:-not attempted}" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo 'Optional report email: disabled (PHASE3_REPORT_EMAIL_ENABLED is not true)' >> "$GITHUB_STEP_SUMMARY"
           fi
 
-      - name: Upload debug APK and verification record
-        if: steps.apk-verification.outcome == 'success'
-        uses: actions/upload-artifact@v7
+  publish-release:
+    name: Publish verified debug APK
+    needs: verify
+    if: (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || (github.event_name == 'workflow_dispatch' && inputs.release_tag != '')
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - name: Check out tagged source
+        uses: actions/checkout@v7
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v6
         with:
-          name: pocketphoto-diagnostic-debug
-          path: |
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+
+      - name: Set up Android SDK tools
+        uses: android-actions/setup-android@v4
+        with:
+          packages: platform-tools
+          log-accepted-android-sdk-licenses: false
+
+      - name: Install Android SDK 36
+        run: |
+          sdkmanager --install 'platforms;android-36' 'build-tools;36.0.0'
+          echo "$ANDROID_SDK_ROOT/build-tools/36.0.0" >> "$GITHUB_PATH"
+
+      - name: Build tagged debug APK
+        run: ./gradlew --no-daemon assembleDebug --stacktrace
+
+      - name: Verify APK manifest and signature
+        run: bash scripts/verify-debug-apk.sh app/build/outputs/apk/debug/app-debug.apk
+
+      - name: Publish GitHub Release with APK
+        uses: softprops/action-gh-release@v3.0.4
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          tag_name: ${{ inputs.release_tag || github.ref_name }}
+          target_commitish: ${{ github.sha }}
+          name: Pocket Photo Diagnostic ${{ inputs.release_tag || github.ref_name }}
+          prerelease: true
+          generate_release_notes: true
+          body: |
+            Pre-release Android debug build for PD221 Bluetooth diagnostics.
+
+            This build does not send print, firmware, reset, or settings-change commands. A successful Bluetooth connection is not evidence of a successful print.
+          files: |
             app/build/outputs/apk/debug/app-debug.apk
             app/build/outputs/apk/debug/APK-VERIFICATION.txt
-          if-no-files-found: error
-          retention-days: 30
-
-      - name: Preserve CI diagnostics
-        if: always()
-        uses: actions/upload-artifact@v7
-        with:
-          name: pocketphoto-ci-diagnostics
-          path: |
-            ${{ runner.temp }}/pd221-ci-diagnostics/**
-            **/build/reports/**
-            **/build/outputs/logs/**
-          if-no-files-found: warn
-          retention-days: 14
+          fail_on_unmatched_files: true
