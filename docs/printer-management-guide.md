@@ -6,7 +6,7 @@ Pair the PD221 in Android Bluetooth settings, grant the new Pocket Photo app's N
 
 ## Printer information
 
-Open Printer information and approve a single refresh when prompted. There is no automatic polling or retry. Current reads are marked separately from cached readings and include an observation time. Battery is displayed as a raw integer because the physical unit is not confirmed. Status 0 means only that no error was reported; it does not mean paper is present or the printer is ready. Firmware, TMD, MICOM, print count and payload are reported as returned fields, not readiness validation.
+Open Printer information and approve a single refresh when prompted. There is no automatic polling or retry. Current reads are marked separately from cached readings and include an observation time. The general printer screen shows model, connection state, raw battery reading, printer-reported print count, and printer status. Firmware, TMD, and MICOM remain available only in advanced diagnostics and diagnostic exports for compatibility analysis; the general printer screen does not display them. Battery is displayed as a raw integer because the physical unit is not confirmed. Status 0 means only that no error was reported; it does not mean paper is present or the printer is ready. Firmware update functionality is not part of the development roadmap.
 
 ## Manage registrations
 

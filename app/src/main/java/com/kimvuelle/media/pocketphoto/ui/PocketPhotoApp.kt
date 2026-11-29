@@ -587,7 +587,6 @@ private fun PrinterPage(
                         Text(stringResource(if (state.deviceInfoIsCurrent) R.string.info_current else R.string.info_from_cache, observed), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Text(stringResource(R.string.battery_raw_value, info.batteryRaw), style = MaterialTheme.typography.bodyMedium)
                         Text(stringResource(R.string.battery_original_display), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text(stringResource(R.string.firmware_value, info.firmwareVersion.ifBlank { stringResource(R.string.not_available) }), style = MaterialTheme.typography.bodyMedium)
                         Text(stringResource(R.string.print_count_value, info.printCount), style = MaterialTheme.typography.bodyMedium)
                         Text(stringResource(R.string.preview_details) + ": " + stringResource(R.string.not_print_verified), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Text(localizedPrinterStatus(info.statusCode), style = MaterialTheme.typography.bodyMedium)
