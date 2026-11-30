@@ -17,6 +17,7 @@ data class PrintJob(val id: String = UUID.randomUUID().toString(), val state: Pr
 data class PrintApprovalSnapshot(
     val peerId: String,
     val profileId: String,
+    val mediaProfileId: String,
     val imageIdentity: String,
     val imageLength: Long,
     val imageSha256: String,
@@ -33,7 +34,7 @@ class PrintSessionManager {
 
     @Synchronized
     fun approve(snapshot: PrintApprovalSnapshot): SingleUsePrintApproval {
-        require(snapshot.peerId.isNotBlank() && snapshot.profileId.isNotBlank())
+        require(snapshot.peerId.isNotBlank() && snapshot.profileId.isNotBlank() && snapshot.mediaProfileId.isNotBlank())
         require(snapshot.imageIdentity.isNotBlank() && snapshot.imageLength > 0)
         require(snapshot.imageSha256.matches(Regex("[0-9a-fA-F]{64}")))
         require(snapshot.modelConfirmed && snapshot.mediaConfirmed)

@@ -13,7 +13,19 @@ import java.io.FileOutputStream
 import java.io.IOException
 
 enum class ImageRoute { ORIGINAL_BASELINE_JPEG, CONVERTED_TO_JPEG }
-data class PreparedImage(val file: File, val displayName: String, val width: Int, val height: Int, val route: ImageRoute, val mimeType: String = "image/jpeg")
+data class PreparedImage(
+    val file: File,
+    val displayName: String,
+    val width: Int,
+    val height: Int,
+    val route: ImageRoute,
+    val mimeType: String = "image/jpeg",
+    val printerProfileId: String? = null,
+    val mediaProfileId: String? = null,
+)
+
+fun PreparedImage.matchesMediaProfile(profile: PrinterProfile?): Boolean =
+    profile?.printMedia != null && printerProfileId == profile.id && mediaProfileId == profile.printMedia.id
 
 /** Bounded URI-to-JPEG preparation. Direct baseline JPEGs are copied without decode/re-encode. */
 class ImagePreparation(private val resolver: ContentResolver, private val cacheDir: File) {

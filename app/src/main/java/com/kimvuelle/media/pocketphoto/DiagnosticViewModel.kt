@@ -119,6 +119,8 @@ data class DiagnosticUiState(
     val printResult: PrintResult? = null,
 ) {
     val selectedPrinter: PairedPrinter? get() = printers.firstOrNull { it.device.address == selectedPeerId }
+    val selectedPrinterProfile: PrinterProfile? get() = PrinterProfileRegistry.profileForRegistration(registrations.firstOrNull { it.deviceId == selectedPeerId })
+    val selectedPrintMedia: PrintMediaProfile? get() = selectedPrinterProfile?.printMedia
 }
 
 class DiagnosticViewModel(application: Application) : AndroidViewModel(application) {
@@ -351,6 +353,7 @@ class DiagnosticViewModel(application: Application) : AndroidViewModel(applicati
             if (last != null && devices.any { it.device.address == last } && last !in verifiedIds && last !in this) add(last)
         }
         val selected = choosePrinterId(verifiedIds, candidateIds, last, mutableState.value.selectedPeerId)
+        val oldSelectedPeerId = mutableState.value.selectedPeerId
         val oldIdentification = mutableState.value.identification
         mutableState.update { current ->
             val changed = selected != current.selectedPeerId
@@ -387,6 +390,9 @@ class DiagnosticViewModel(application: Application) : AndroidViewModel(applicati
                 deviceInfoIsCurrent = false,
                 registrations = registrations.registrations(),
             )
+        }
+        if (oldSelectedPeerId != mutableState.value.selectedPeerId && basePreparedImage != null) {
+            mutableState.value.photoEditState.let(::updatePhotoEditState)
         }
         val newIdentification = mutableState.value.identification
         if (oldIdentification?.compatibility != newIdentification?.compatibility) {
@@ -479,7 +485,8 @@ class DiagnosticViewModel(application: Application) : AndroidViewModel(applicati
 
     fun selectPrinter(peerId: String) {
         if (mutableState.value.busyAction != null) return
-        if (mutableState.value.selectedPeerId != peerId) closeActiveConnections()
+        val changed = mutableState.value.selectedPeerId != peerId
+        if (changed) closeActiveConnections()
         mutableState.update { current ->
             val printer = current.printers.firstOrNull { it.device.address == peerId }
             current.copy(selectedPeerId = peerId, sdpUuids = null, sdpNote = null, oppConnected = null, sppConnected = null, sequentialResult = null, obexResult = null, deviceInfo = null,
@@ -497,6 +504,7 @@ class DiagnosticViewModel(application: Application) : AndroidViewModel(applicati
                 deviceInfoIsCurrent = false,
                 discoveryStatus = if (registrations.registration(peerId)?.compatibility == CompatibilityState.PROTOCOL_VERIFIED) "Verified printer selected" else "Compatibility registration needed")
         }
+        if (changed) mutableState.value.photoEditState.let(::updatePhotoEditState)
     }
 
     fun querySdp() = withSelected("SDP") { printer ->
@@ -650,6 +658,10 @@ class DiagnosticViewModel(application: Application) : AndroidViewModel(applicati
         if (mutableState.value.busyAction == "Print") return
         val base = basePreparedImage ?: return
         val normalized = editState.normalized()
+        val profile = PrinterProfileRegistry.profileForRegistration(
+            mutableState.value.selectedPeerId?.let(registrations::registration),
+        )
+        val media = profile?.printMedia
         imageGeneration += 1
         val generation = imageGeneration
         imageJob?.cancel()
@@ -670,16 +682,16 @@ class DiagnosticViewModel(application: Application) : AndroidViewModel(applicati
                     } ?: throw IOException("Image preview could not be decoded")
                     if (generation != imageGeneration) { preview.recycle(); return@launch }
                     retirePreview(mutableState.value.imagePreview)
-                    mutableState.update { it.copy(preparedImage = base, imagePreview = preview, photoEditState = normalized, renderedPhotoEditState = normalized, isRenderingEdit = false, imagePreparationMessage = null) }
+                    mutableState.update { it.copy(preparedImage = base.copy(printerProfileId = profile?.id, mediaProfileId = media?.id), imagePreview = preview, photoEditState = normalized, renderedPhotoEditState = normalized, isRenderingEdit = false, imagePreparationMessage = null) }
                     previous?.takeIf { it != base.file }?.delete()
                     return@launch
                 }
                 generated = withContext(Dispatchers.IO) {
                     val out = File.createTempFile("pocket-photo-edited-", ".jpg", getApplication<Application>().cacheDir)
                     try {
-                        val (width, height) = PhotoImageRenderer.render(base.file, out, normalized)
+                        val (width, height) = PhotoImageRenderer.render(base.file, out, normalized, media)
                         currentCoroutineContext().ensureActive()
-                        PreparedImage(out, "pocket-photo-edited.jpg", width, height, ImageRoute.CONVERTED_TO_JPEG)
+                        PreparedImage(out, "pocket-photo-edited.jpg", width, height, ImageRoute.CONVERTED_TO_JPEG, printerProfileId = profile?.id, mediaProfileId = media?.id)
                     } catch (failure: Throwable) { out.delete(); throw failure }
                 }
                 currentCoroutineContext().ensureActive()
@@ -711,11 +723,15 @@ class DiagnosticViewModel(application: Application) : AndroidViewModel(applicati
             record.restoredIdentification().compatibility == CompatibilityState.PROTOCOL_VERIFIED &&
             record.profileId == PrinterProfileRegistry.PD221.id) { "A registered, protocol-verified PD221 profile is required" }
         require(record.confirmedModel.equals("PD221", true) && modelConfirmed) { "Confirm the target is a PD221" }
+        val approvedProfile = PrinterProfileRegistry.profileForRegistration(record) ?: error("Printer media profile is not confirmed")
+        require(frozenImage.matchesMediaProfile(approvedProfile)) { "Prepared JPEG belongs to another printer media profile; prepare it again" }
+        val mediaProfileId = approvedProfile.printMedia?.id ?: error("Printer media profile is not available")
         require(mediaConfirmed) { "Confirm print media is loaded" }
         val digest = withContext(Dispatchers.IO) { sha256(frozenImage.file) }
         val snapshot = PrintApprovalSnapshot(
             peerId = frozenPrinter.device.address,
             profileId = record.profileId,
+            mediaProfileId = mediaProfileId,
             imageIdentity = approvedImageIdentity,
             imageLength = approvedImageLength,
             imageSha256 = digest,
@@ -735,7 +751,9 @@ class DiagnosticViewModel(application: Application) : AndroidViewModel(applicati
             currentRecord?.restoredIdentification()?.compatibility == CompatibilityState.PROTOCOL_VERIFIED &&
             currentRecord?.profileId == PrinterProfileRegistry.PD221.id) { "Approved printer changed or is no longer verified" }
         require(currentImage?.file?.canonicalPath == snapshot.imageIdentity && currentImage.file.exists() &&
-            currentImage.file.length() == snapshot.imageLength && withContext(Dispatchers.IO) { sha256(currentImage.file) } == snapshot.imageSha256) {
+            currentImage.file.length() == snapshot.imageLength && currentImage.matchesMediaProfile(approvedProfile) &&
+            approvedProfile.printMedia?.id == snapshot.mediaProfileId &&
+            withContext(Dispatchers.IO) { sha256(currentImage.file) } == snapshot.imageSha256) {
             "Approved image changed before transfer"
         }
         val liveTransportEnabled = printSessions.consume(approval, snapshot, BuildConfig.REAL_BLUETOOTH_PUT_ENABLED)
@@ -860,8 +878,35 @@ class DiagnosticViewModel(application: Application) : AndroidViewModel(applicati
         registrations.setConfirmedModel(printer.device.address, "PD221")
         val saved = registrations.registration(printer.device.address)
         val ids = mutableState.value.sdpUuids.orEmpty().mapNotNull { runCatching { java.util.UUID.fromString(it) }.getOrNull() }.toSet()
-        mutableState.update { it.copy(identification = saved?.restoredIdentification() ?: PrinterIdentificationResult.fromEvidence(printer.name, ids, false, null, userConfirmedModel = "PD221")) }
+        mutableState.update { it.copy(identification = saved?.restoredIdentification() ?: PrinterIdentificationResult.fromEvidence(printer.name, ids, false, null, userConfirmedModel = "PD221"), registrations = registrations.registrations()) }
+        mutableState.value.photoEditState.let(::updatePhotoEditState)
     }
+
+    /** Applies the PC389 media geometry only. It never verifies PC389 transport or printing. */
+    fun confirmSelectedPc389(model: String) {
+        if (model !in PrinterProfileRegistry.PC389.modelNameTokens) return
+        val printer = mutableState.value.selectedPrinter ?: return
+        val prior = registrations.registration(printer.device.address)
+        registrations.setConfirmedModel(printer.device.address, model)
+        val saved = registrations.registration(printer.device.address) ?: return
+        if (prior?.profileId != saved.profileId) closeActiveConnections()
+        mutableState.update {
+            it.copy(
+                identification = saved.restoredIdentification(),
+                registrationComplete = false,
+                registrations = registrations.registrations(),
+                deviceInfo = null,
+                cachedDeviceInfo = null,
+                deviceInfoPeerId = printer.device.address,
+                deviceInfoObservedAt = null,
+                deviceInfoIsCurrent = false,
+                discoveryStatus = "PC389 media geometry selected for preview only; transport and printing remain unverified",
+            )
+        }
+        mutableState.value.photoEditState.let(::updatePhotoEditState)
+        log(LogLevel.INFO, "media-profile", "PC389 media profile selected for preview geometry only; protocol and print support remain unverified")
+    }
+
     fun setSelectedPrinterCustomName(name: String?) {
         val id = mutableState.value.selectedPeerId ?: return
         registrations.setCustomName(id, name)
@@ -929,6 +974,7 @@ class DiagnosticViewModel(application: Application) : AndroidViewModel(applicati
             oppConnected = true, sppConnected = true, obexResult = obexResult,
             registrationComplete = true, discoveryStatus = "Protocol verified; printer registered",
         ) }
+        mutableState.value.photoEditState.let(::updatePhotoEditState)
         log(LogLevel.SUCCESS, "registration", "PROTOCOL_VERIFIED; registration saved", validation = "HARDWARE_VERIFIED")
         log(LogLevel.INFO, "registration", "VERIFICATION_STATE_CHANGED $previousCompatibility → PROTOCOL_VERIFIED reason=validated single device-info exchange")
         connectSavedPrinter(printer)

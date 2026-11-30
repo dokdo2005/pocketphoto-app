@@ -8,8 +8,8 @@ import org.junit.Assert.fail
 import org.junit.Test
 
 class PrintSessionManagerTest {
-    private fun snapshot(peer: String = "private-peer", digest: String = "a".repeat(64)) = PrintApprovalSnapshot(
-        peerId = peer, profileId = "lg-pocket-photo-pd221", imageIdentity = "private-cache-file",
+    private fun snapshot(peer: String = "private-peer", digest: String = "a".repeat(64), media: String = "pd221-zink-50x76") = PrintApprovalSnapshot(
+        peerId = peer, profileId = "lg-pocket-photo-pd221", mediaProfileId = media, imageIdentity = "private-cache-file",
         imageLength = 128, imageSha256 = digest, modelConfirmed = true, mediaConfirmed = true,
     )
 
@@ -28,6 +28,9 @@ class PrintSessionManagerTest {
 
         val imageToken = manager.approve(snapshot())
         assertFails { manager.consume(imageToken, snapshot(digest = "b".repeat(64)), liveTransportEnabled = true) }
+
+        val mediaToken = manager.approve(snapshot())
+        assertFails { manager.consume(mediaToken, snapshot(media = "other-paper-profile"), liveTransportEnabled = true) }
     }
 
     @Test fun lockedBuildConsumesApprovalAndCannotOpenLiveTransport() {

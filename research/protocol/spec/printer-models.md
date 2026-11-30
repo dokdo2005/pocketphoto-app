@@ -14,4 +14,6 @@ Priority: P0 PD221; P1 only models whose protocol equivalence to PD221 is demons
 | PD261 / PD269 | yes | pending |
 | PC389 | yes; special settings/OPP-client paths exist | pending |
 
+Media geometry is defined separately from protocol compatibility in [`print-media-profiles.md`](print-media-profiles.md). PC389P/S/SL geometry does not imply transport or print support.
+
 Use the printer's printed model label and firmware string in test metadata; Bluetooth name alone is not a unique hardware identifier.

@@ -15,7 +15,7 @@ import kotlin.math.roundToInt
 
 /** Renders one immutable source plus edit parameters into a fresh, bounded baseline JPEG. */
 object PhotoImageRenderer {
-    fun render(source: File, output: File, state: PhotoEditState): Pair<Int, Int> {
+    fun render(source: File, output: File, state: PhotoEditState, mediaProfile: PrintMediaProfile? = null): Pair<Int, Int> {
         val edit = state.normalized()
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeFile(source.absolutePath, bounds)
@@ -49,7 +49,7 @@ object PhotoImageRenderer {
             }
             oriented = if (matrix.isIdentity) decoded else Bitmap.createBitmap(decoded, 0, 0, decoded.width, decoded.height, matrix, true)
             if (oriented !== decoded) decoded.recycle()
-            val crop = PhotoEditMath.cropRect(oriented.width, oriented.height, edit)
+            val crop = PhotoEditMath.cropRect(oriented.width, oriented.height, edit, mediaProfile)
             val left = (crop.left * oriented.width).roundToInt().coerceIn(0, oriented.width - 1)
             val top = (crop.top * oriented.height).roundToInt().coerceIn(0, oriented.height - 1)
             val right = (crop.right * oriented.width).roundToInt().coerceIn(left + 1, oriented.width)
@@ -57,7 +57,7 @@ object PhotoImageRenderer {
             val sourceRect = android.graphics.Rect(left, top, right, bottom)
             val cropWidth = right - left
             val cropHeight = bottom - top
-            val (width, height) = PhotoEditMath.derivedOutputSize(cropWidth, cropHeight, edit.fitMode, maxSide = 2800)
+            val (width, height) = PhotoEditMath.derivedOutputSize(cropWidth, cropHeight, edit.fitMode, maxSide = 2800, mediaProfile = mediaProfile)
             if (width.toLong() * height > 16_000_000L) throw IOException("Edited image exceeds the safe pixel limit")
             result = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
             val canvas = Canvas(result)

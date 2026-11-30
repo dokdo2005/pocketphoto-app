@@ -9,12 +9,36 @@ enum class CompatibilityState { UNKNOWN, CANDIDATE, SERVICE_MATCHED, PROTOCOL_VE
 enum class ModelIdentity { UNKNOWN, USER_CONFIRMED, PROFILE_MATCHED }
 enum class PrintValidation { NOT_TESTED, TRANSFER_VERIFIED, PRINT_VERIFIED }
 enum class CapabilitySupport { SUPPORTED, UNSUPPORTED, UNVERIFIED }
+enum class PrintTechnology { ZINK, DYE_SUBLIMATION, UNKNOWN }
+
+/** Physical media and the printer image area are separate dimensions in the source APK. */
+data class PrintMediaProfile(
+    val id: String,
+    val paperWidthMm: Int,
+    val paperHeightMm: Int,
+    val imageAreaWidthMm: Int,
+    val imageAreaHeightMm: Int,
+    val technology: PrintTechnology,
+) {
+    init {
+        require(paperWidthMm > 0 && paperHeightMm > 0)
+        require(imageAreaWidthMm in 1..paperWidthMm && imageAreaHeightMm in 1..paperHeightMm)
+    }
+    val paperAspect: Float get() = paperWidthMm.toFloat() / paperHeightMm
+    val imageAreaAspect: Float get() = imageAreaWidthMm.toFloat() / imageAreaHeightMm
+}
+
+object PrintMediaProfiles {
+    val PD221_ZINK = PrintMediaProfile("pd221-zink-50x76", 50, 76, 50, 76, PrintTechnology.ZINK)
+    val PC389_DYE_SUBLIMATION = PrintMediaProfile("pc389-dyesub-63x94-image-59x88", 63, 94, 59, 88, PrintTechnology.DYE_SUBLIMATION)
+}
+
 private const val CURRENT_PROTOCOL_VERSION = "1"
 
 data class PrinterCapabilities(
     val oppUuid: UUID?,
     val sppUuid: UUID?,
-    val supportsObexConnect: Boolean,
+    val supportsObexConnect: CapabilitySupport,
     val safeReadOnlyCommands: Set<String>,
     val imageMimeTypes: Set<String>,
     val hardwareEvidence: String?,
@@ -32,6 +56,9 @@ data class PrinterProfile(
     val model: String?,
     val capabilities: PrinterCapabilities,
     val modelNameTokens: Set<String>,
+    val printMedia: PrintMediaProfile? = null,
+    /** Image transport compatibility is distinct from media dimensions and physical print validation. */
+    val imageTransfer: CapabilitySupport = CapabilitySupport.UNVERIFIED,
 )
 
 object PrinterProfileRegistry {
@@ -40,7 +67,7 @@ object PrinterProfileRegistry {
         capabilities = PrinterCapabilities(
             oppUuid = UUID.fromString("00001105-0000-1000-8000-00805f9b34fb"),
             sppUuid = UUID.fromString("00001101-0000-1000-8000-00805f9b34fb"),
-            supportsObexConnect = true,
+            supportsObexConnect = CapabilitySupport.SUPPORTED,
             safeReadOnlyCommands = setOf("55 55 00 00 01 00 55"),
             imageMimeTypes = setOf("image/jpeg"), hardwareEvidence = "pd221-spp-device-info-20261128",
             deviceInfoRead = CapabilitySupport.SUPPORTED,
@@ -50,14 +77,40 @@ object PrinterProfileRegistry {
             settingsChange = CapabilitySupport.UNVERIFIED,
             firmwareUpdate = CapabilitySupport.UNVERIFIED,
             printValidation = PrintValidation.NOT_TESTED,
-        ), modelNameTokens = setOf("PD221"),
+        ), modelNameTokens = setOf("PD221"), printMedia = PrintMediaProfiles.PD221_ZINK,
+        imageTransfer = CapabilitySupport.SUPPORTED,
     )
-    val UNKNOWN = PrinterProfile("unknown", null, PrinterCapabilities(null, null, false, emptySet(), emptySet(), null), emptySet())
+    /** Geometry only. No PC389 RFCOMM/OBEX path or physical printing support is asserted. */
+    val PC389 = PrinterProfile(
+        id = "lg-pocket-photo-pc389-snap", model = "PC389",
+        capabilities = PrinterCapabilities(
+            oppUuid = null, sppUuid = null, supportsObexConnect = CapabilitySupport.UNVERIFIED, safeReadOnlyCommands = emptySet(),
+            imageMimeTypes = emptySet(), hardwareEvidence = null,
+            deviceInfoRead = CapabilitySupport.UNVERIFIED, statusCodes = CapabilitySupport.UNVERIFIED,
+            settingsRead = CapabilitySupport.UNVERIFIED, settingsChange = CapabilitySupport.UNVERIFIED,
+            firmwareUpdate = CapabilitySupport.UNVERIFIED, printValidation = PrintValidation.NOT_TESTED,
+        ), modelNameTokens = setOf("PC389P", "PC389S", "PC389SL"),
+        printMedia = PrintMediaProfiles.PC389_DYE_SUBLIMATION, imageTransfer = CapabilitySupport.UNVERIFIED,
+    )
+    val UNKNOWN = PrinterProfile("unknown", null, PrinterCapabilities(null, null, CapabilitySupport.UNVERIFIED, emptySet(), emptySet(), null), emptySet())
+    val all: List<PrinterProfile> get() = listOf(PD221, PC389, UNKNOWN)
+
+    fun profileForModel(model: String?): PrinterProfile? = when {
+        model.equals("PD221", ignoreCase = true) -> PD221
+        model.equals("PC389", ignoreCase = true) || PC389.modelNameTokens.any { it.equals(model?.trim(), ignoreCase = true) } -> PC389
+        else -> null
+    }
+
+    fun profileForRegistration(registration: PrinterRegistration?): PrinterProfile? {
+        if (registration == null) return null
+        val modelProfile = profileForModel(registration.confirmedModel) ?: return null
+        return modelProfile.takeIf { registration.profileId == it.id }
+    }
 
     /** Names only nominate devices; both mandatory PD221 services or validated protocol evidence are needed for a match. */
-    fun candidates(name: String?, serviceUuids: Set<UUID>): List<PrinterProfile> = listOf(PD221).filter { profile ->
+    fun candidates(name: String?, serviceUuids: Set<UUID>): List<PrinterProfile> = listOf(PD221, PC389).filter { profile ->
         profile.modelNameTokens.any { name?.contains(it, ignoreCase = true) == true } ||
-            profile.capabilities.let { it.oppUuid in serviceUuids && it.sppUuid in serviceUuids }
+            profile === PD221 && profile.capabilities.let { it.oppUuid in serviceUuids && it.sppUuid in serviceUuids }
     }
 }
 
@@ -136,6 +189,19 @@ data class PrinterRegistration(
     val lastConnectedAt: Long?,
     val lastUsed: Boolean,
 ) {
+    fun withConfirmedModel(model: String?): PrinterRegistration {
+        val profileId = PrinterProfileRegistry.profileForModel(model)?.id ?: PrinterProfileRegistry.UNKNOWN.id
+        val profileChanged = profileId != this.profileId || confirmedModel != model
+        return copy(
+            confirmedModel = model,
+            profileId = profileId,
+            compatibility = if (profileChanged) CompatibilityState.UNKNOWN else compatibility,
+            evidenceHex = if (profileChanged) null else evidenceHex,
+            validatedAt = if (profileChanged) null else validatedAt,
+            printValidation = if (profileChanged) PrintValidation.NOT_TESTED else printValidation,
+        )
+    }
+
     fun restoredIdentification(): PrinterIdentificationResult = PrinterIdentificationResult.fromEvidence(
         bluetoothName,
         serviceUuids.mapNotNull { runCatching { UUID.fromString(it) }.getOrNull() }.toSet(),
@@ -191,7 +257,7 @@ class PrinterRegistrationStore(context: Context) {
             appVersion = CURRENT_APP_VERSION, protocolVersion = CURRENT_PROTOCOL_VERSION,
             printValidation = PrintValidation.NOT_TESTED, lastConnectedAt = null, lastUsed = lastPrinterId() == id,
         )
-        save(previous.copy(confirmedModel = model, profileId = if (model == "PD221") PrinterProfileRegistry.PD221.id else PrinterProfileRegistry.UNKNOWN.id))
+        save(previous.withConfirmedModel(model))
     }
     fun setCustomName(id: String, name: String?) {
         val previous = registration(id) ?: PrinterRegistration(
@@ -205,7 +271,7 @@ class PrinterRegistrationStore(context: Context) {
     ) {
         save(PrinterRegistration(
             id, name, registration(id)?.customName, model,
-            if (model == "PD221") PrinterProfileRegistry.PD221.id else PrinterProfileRegistry.UNKNOWN.id,
+            PrinterProfileRegistry.profileForModel(model)?.id ?: PrinterProfileRegistry.UNKNOWN.id,
             uuids.map(UUID::toString).toSet(), CompatibilityState.PROTOCOL_VERIFIED, evidence.hexBytesString(),
             System.currentTimeMillis(), CURRENT_APP_VERSION, CURRENT_PROTOCOL_VERSION, PrintValidation.NOT_TESTED,
             registration(id)?.lastConnectedAt, true,

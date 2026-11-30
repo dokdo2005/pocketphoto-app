@@ -138,4 +138,41 @@ class PrinterProfilesTest {
         assertEquals(PrintValidation.TRANSFER_VERIFIED, result.printValidation)
         assertNotEquals(PrintValidation.PRINT_VERIFIED, result.printValidation)
     }
+
+    @Test fun pc389ModelsResolveOnlyToGeometryProfileWithoutAssumingTransportOrPrintSupport() {
+        listOf("PC389P", "PC389S", "PC389SL").forEach {
+            assertEquals(PrinterProfileRegistry.PC389, PrinterProfileRegistry.profileForModel(it))
+        }
+        assertEquals(null, PrinterProfileRegistry.profileForModel(null))
+        assertEquals(null, PrinterProfileRegistry.profileForModel("unknown"))
+        val profile = PrinterProfileRegistry.PC389
+        assertEquals(PrintMediaProfiles.PC389_DYE_SUBLIMATION, profile.printMedia)
+        assertEquals(CapabilitySupport.UNVERIFIED, profile.imageTransfer)
+        assertNull(profile.capabilities.oppUuid)
+        assertNull(profile.capabilities.sppUuid)
+        assertEquals(CapabilitySupport.UNVERIFIED, profile.capabilities.supportsObexConnect)
+        assertEquals(PrintValidation.NOT_TESTED, profile.capabilities.printValidation)
+        assertTrue(PrinterProfileRegistry.candidates("PC389P", emptySet()).contains(profile))
+    }
+
+    @Test fun registrationUsesConfirmedModelAndMatchingProfileBeforeApplyingMediaGeometry() {
+        val record = PrinterRegistration("local", "PC389P", null, "PC389P", PrinterProfileRegistry.PC389.id, emptySet(),
+            CompatibilityState.UNKNOWN, null, null, "0.5", "1", PrintValidation.NOT_TESTED, null, false)
+        assertEquals(PrinterProfileRegistry.PC389, PrinterProfileRegistry.profileForRegistration(record))
+        assertNull(PrinterProfileRegistry.profileForRegistration(record.copy(confirmedModel = null)))
+        assertNull(PrinterProfileRegistry.profileForRegistration(record.copy(profileId = PrinterProfileRegistry.PD221.id)))
+    }
+
+    @Test fun confirmingDifferentModelInvalidatesThePreviousProtocolEvidence() {
+        val verifiedPd221 = PrinterRegistration("local", "printer", null, "PD221", PrinterProfileRegistry.PD221.id,
+            setOf(opp.toString(), spp.toString()), CompatibilityState.PROTOCOL_VERIFIED,
+            response.joinToString("") { "%02x".format(it) }, 100L, "0.5", "1", PrintValidation.TRANSFER_VERIFIED, 200L, true)
+        val pc389 = verifiedPd221.withConfirmedModel("PC389S")
+        assertEquals(PrinterProfileRegistry.PC389.id, pc389.profileId)
+        assertEquals(CompatibilityState.UNKNOWN, pc389.compatibility)
+        assertNull(pc389.evidenceHex)
+        assertNull(pc389.validatedAt)
+        assertEquals(PrintValidation.NOT_TESTED, pc389.printValidation)
+        assertEquals(CompatibilityState.PROTOCOL_VERIFIED, verifiedPd221.withConfirmedModel("PD221").compatibility)
+    }
 }

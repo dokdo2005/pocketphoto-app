@@ -21,11 +21,11 @@ class PhotoImageRendererInstrumentedTest {
     @Test fun fillAndFullFitProducePaperRatioJpegsAndFullFitAddsWhiteMargin() {
         val source = solidJpeg(200, 100)
         val fill = output()
-        val fillSize = PhotoImageRenderer.render(source, fill, PhotoEditState(fitMode = PhotoFitMode.FILL_PAPER))
+        val fillSize = PhotoImageRenderer.render(source, fill, PhotoEditState(fitMode = PhotoFitMode.FILL_PAPER), PrintMediaProfiles.PD221_ZINK)
         assertRatio(fillSize.first, fillSize.second)
 
         val fit = output()
-        val fitSize = PhotoImageRenderer.render(source, fit, PhotoEditState(fitMode = PhotoFitMode.FIT_FULL_IMAGE))
+        val fitSize = PhotoImageRenderer.render(source, fit, PhotoEditState(fitMode = PhotoFitMode.FIT_FULL_IMAGE), PrintMediaProfiles.PD221_ZINK)
         assertRatio(fitSize.first, fitSize.second)
         val rendered = BitmapFactory.decodeFile(fit.absolutePath)!!
         try {
@@ -44,8 +44,17 @@ class PhotoImageRendererInstrumentedTest {
         assertEquals(200, oriented.second)
 
         val turned = output()
-        val rotated = PhotoImageRenderer.render(source, turned, PhotoEditState(rotationQuarterTurns = 1, flipHorizontal = true, zoom = 1.5f, panX = 0.5f))
+        val rotated = PhotoImageRenderer.render(source, turned, PhotoEditState(rotationQuarterTurns = 1, flipHorizontal = true, zoom = 1.5f, panX = 0.5f), PrintMediaProfiles.PD221_ZINK)
         assertRatio(rotated.first, rotated.second)
+    }
+
+    @Test fun pc389RenderUsesTheProfileImageAreaAspect() {
+        val source = solidJpeg(200, 100)
+        val target = output()
+        val media = PrintMediaProfiles.PC389_DYE_SUBLIMATION
+        val size = PhotoImageRenderer.render(source, target, PhotoEditState(fitMode = PhotoFitMode.FILL_PAPER), media)
+        assertEquals(media.imageAreaAspect, size.first.toFloat() / size.second, 0.01f)
+        assertTrue(kotlin.math.abs(size.first.toFloat() / size.second - media.paperAspect) < 0.002f)
     }
 
     private fun solidJpeg(width: Int, height: Int): File {
@@ -60,7 +69,7 @@ class PhotoImageRendererInstrumentedTest {
     private fun output() = File.createTempFile("photo-render-", ".jpg", ApplicationProvider.getApplicationContext<android.content.Context>().cacheDir).also(files::add)
 
     private fun assertRatio(width: Int, height: Int) {
-        assertEquals(PhotoEditMath.PD221_PAPER_ASPECT, width.toFloat() / height, 0.01f)
+        assertEquals(PrintMediaProfiles.PD221_ZINK.imageAreaAspect, width.toFloat() / height, 0.01f)
     }
 
     private fun withExifOrientation(jpeg: ByteArray, orientation: Int): ByteArray {

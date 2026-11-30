@@ -63,6 +63,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.background
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.semantics.Role
@@ -77,9 +78,9 @@ import androidx.compose.ui.unit.dp
 import com.kimvuelle.media.pocketphoto.BuildConfig
 import com.kimvuelle.media.pocketphoto.DiagnosticViewModel
 import com.kimvuelle.media.pocketphoto.PhotoEditState
-import com.kimvuelle.media.pocketphoto.PhotoEditMath
 import com.kimvuelle.media.pocketphoto.PhotoFitMode
 import com.kimvuelle.media.pocketphoto.R
+import com.kimvuelle.media.pocketphoto.matchesMediaProfile
 import com.kimvuelle.media.pocketphoto.bluetooth.PairedPrinter
 import com.kimvuelle.media.pocketphoto.protocol.PrintJobState
 import java.text.DateFormat
@@ -210,11 +211,11 @@ fun PocketPhotoApp(
                 onPick = onPickImage, onEdit = { pageName = AppPage.EDIT.name },
                 onPreview = { pageName = AppPage.PREVIEW.name }, onPrinters = { pageName = AppPage.PRINTERS.name },
             )
-            AppPage.EDIT -> EditorPage(Modifier.padding(padding), state.photoEditState, state.imagePreview, state.isRenderingEdit,
+            AppPage.EDIT -> EditorPage(Modifier.padding(padding), state.photoEditState, state.imagePreview, state.isRenderingEdit, state.selectedPrintMedia,
                 message = state.imagePreparationMessage, onChange = viewModel::updatePhotoEditState, onDone = { pageName = AppPage.PREVIEW.name })
             AppPage.PREVIEW -> PreviewPage(
                 Modifier.padding(padding), state = state, imageLabel = image?.let { "${it.width} × ${it.height}" } ?: "—",
-                targetName = targetName, connected = connected,
+                targetName = targetName, connected = connected, mediaProfile = state.selectedPrintMedia,
                 onEdit = { pageName = AppPage.EDIT.name },
                 onApprove = {
                     modelConfirmed = false; mediaConfirmed = false
@@ -368,13 +369,14 @@ private fun HomePage(
 @Composable
 private fun EditorPage(
     modifier: Modifier, edit: PhotoEditState, bitmap: Bitmap?, rendering: Boolean,
+    mediaProfile: com.kimvuelle.media.pocketphoto.PrintMediaProfile?,
     message: String?, onChange: (PhotoEditState) -> Unit, onDone: () -> Unit,
 ) {
     var tool by rememberSaveable { mutableStateOf(EditTool.CROP.name) }
     val selectedTool = runCatching { EditTool.valueOf(tool) }.getOrDefault(EditTool.CROP)
     Column(modifier.fillMaxSize().padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Box(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 8.dp).padding(top = 4.dp), contentAlignment = Alignment.Center) {
-            val outputAspect = bitmap?.takeUnless { it.isRecycled }?.let { it.width.toFloat() / it.height.toFloat() } ?: PhotoEditMath.PD221_PAPER_ASPECT
+            val outputAspect = bitmap?.takeUnless { it.isRecycled }?.let { it.width.toFloat() / it.height.toFloat() } ?: mediaProfile?.imageAreaAspect ?: 1f
             val gestureModifier = Modifier.fillMaxHeight().aspectRatio(outputAspect)
                 .clip(RoundedCornerShape(20.dp))
                 .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(20.dp))
@@ -393,7 +395,11 @@ private fun EditorPage(
                 bitmap.asImageBitmap(), stringResource(R.string.edit_photo), gestureModifier, contentScale = ContentScale.Fit,
             ) else Surface(gestureModifier, color = MaterialTheme.colorScheme.surfaceVariant) { }
         }
-        Text(stringResource(R.string.preview_crop_guide), Modifier.fillMaxWidth(), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+        Text(
+            if (mediaProfile == null) stringResource(R.string.media_area_guide_unknown)
+            else stringResource(R.string.preview_crop_guide, mediaProfile.imageAreaWidthMm, mediaProfile.imageAreaHeightMm),
+            Modifier.fillMaxWidth(), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center,
+        )
         if (rendering) Text(stringResource(R.string.rendering_preview), Modifier.fillMaxWidth(), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, textAlign = TextAlign.Center)
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
             EditorActionButton(R.drawable.ic_rotate, R.string.rotate_photo) { onChange(edit.copy(rotationQuarterTurns = edit.rotationQuarterTurns + 1)) }
@@ -473,21 +479,38 @@ private fun fitModeIcon(mode: PhotoFitMode): Int = when (mode) {
 @Composable
 private fun PreviewPage(
     modifier: Modifier, state: com.kimvuelle.media.pocketphoto.DiagnosticUiState,
-    imageLabel: String, targetName: String, connected: Boolean, onEdit: () -> Unit, onApprove: () -> Unit,
+    imageLabel: String, targetName: String, connected: Boolean,
+    mediaProfile: com.kimvuelle.media.pocketphoto.PrintMediaProfile?, onEdit: () -> Unit, onApprove: () -> Unit,
 ) {
     var showDetails by rememberSaveable { mutableStateOf(false) }
     Column(modifier.fillMaxSize().padding(horizontal = 16.dp)) {
         LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 12.dp)) {
             item {
                 Card(Modifier.fillMaxWidth().height(330.dp), shape = RoundedCornerShape(20.dp)) {
-                    state.imagePreview?.takeUnless { it.isRecycled }?.let {
-                        Image(it.asImageBitmap(), stringResource(R.string.print_preview), Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
-                    } ?: Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text(stringResource(R.string.no_photo)) }
+                    val imageAspect = state.preparedImage?.let { it.width.toFloat() / it.height.toFloat() } ?: mediaProfile?.imageAreaAspect ?: 1f
+                    BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        val paperAspect = mediaProfile?.paperAspect ?: imageAspect
+                        val paperWidth = minOf(maxWidth, maxHeight * paperAspect)
+                        val paperHeight = paperWidth / paperAspect
+                        Box(Modifier.width(paperWidth).height(paperHeight).background(Color.White), contentAlignment = Alignment.Center) {
+                            val areaAspect = mediaProfile?.imageAreaAspect ?: imageAspect
+                            Box(Modifier.fillMaxHeight().aspectRatio(areaAspect), contentAlignment = Alignment.Center) {
+                                state.imagePreview?.takeUnless { it.isRecycled }?.let {
+                                    Image(it.asImageBitmap(), stringResource(R.string.print_preview), Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+                                } ?: Text(stringResource(R.string.no_photo), color = Color.DarkGray)
+                            }
+                        }
+                    }
                 }
             }
             item { Text(stringResource(R.string.preview_printer_state, targetName, stringResource(if (connected) R.string.status_connected else R.string.status_disconnected)), style = MaterialTheme.typography.titleMedium) }
             item { Text(stringResource(R.string.one_copy), style = MaterialTheme.typography.bodyLarge) }
-            item { Text(stringResource(R.string.paper_size), style = MaterialTheme.typography.bodyLarge) }
+            item {
+                Text(
+                    mediaProfile?.let { stringResource(R.string.paper_size, it.paperWidthMm, it.paperHeightMm) }
+                        ?: stringResource(R.string.paper_size_unknown), style = MaterialTheme.typography.bodyLarge,
+                )
+            }
             item { OutlinedButton(onClick = onEdit, Modifier.fillMaxWidth()) { androidx.compose.material3.Icon(painterResource(R.drawable.ic_crop), null, Modifier.size(20.dp)); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.edit_photo_again)) } }
             item {
                 Card(Modifier.fillMaxWidth().clickable { showDetails = !showDetails }) {
@@ -513,7 +536,8 @@ private fun PreviewPage(
             modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
             enabled = BuildConfig.REAL_BLUETOOTH_PUT_ENABLED && connected && state.registrationComplete &&
                 state.identification?.modelIdentity == com.kimvuelle.media.pocketphoto.ModelIdentity.USER_CONFIRMED &&
-                state.preparedImage != null && !state.isRenderingEdit && state.busyAction == null,
+                state.selectedPrinterProfile?.id == com.kimvuelle.media.pocketphoto.PrinterProfileRegistry.PD221.id &&
+                state.preparedImage?.matchesMediaProfile(state.selectedPrinterProfile) == true && !state.isRenderingEdit && state.busyAction == null,
         ) { Text(stringResource(R.string.review_print)) }
     }
 }

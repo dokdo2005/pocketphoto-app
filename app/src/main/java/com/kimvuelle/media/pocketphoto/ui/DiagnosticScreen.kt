@@ -63,6 +63,8 @@ fun DiagnosticScreen(
     var showDeviceInfoConsent by remember { mutableStateOf(false) }
     var showRegistrationConsent by remember { mutableStateOf(false) }
     var confirmModelPd221 by remember { mutableStateOf(false) }
+    var showPc389ModelConfirm by remember { mutableStateOf(false) }
+    var pc389ModelChoice by remember { mutableStateOf("PC389P") }
     var showAdvancedDiagnostics by remember { mutableStateOf(false) }
     var showPrinterNameDialog by remember { mutableStateOf(false) }
     var showPrintApproval by remember { mutableStateOf(false) }
@@ -151,6 +153,27 @@ fun DiagnosticScreen(
                 }) { Text("Approve checks and register") }
             },
             dismissButton = { TextButton(onClick = { showRegistrationConsent = false }) { Text("Cancel") } },
+        )
+    }
+    if (showPc389ModelConfirm) {
+        AlertDialog(
+            onDismissRequest = { showPc389ModelConfirm = false },
+            title = { Text("Confirm PC389 model for preview geometry?") },
+            text = {
+                Column {
+                    Text("This only selects the media dimensions used in photo previews. It does not verify PC389 Bluetooth transport or printing. Confirm the model printed on the device label.")
+                    listOf("PC389P", "PC389S", "PC389SL").forEach { model ->
+                        Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                            androidx.compose.material3.RadioButton(selected = pc389ModelChoice == model, onClick = { pc389ModelChoice = model })
+                            Text(model)
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { viewModel.confirmSelectedPc389(pc389ModelChoice); showPc389ModelConfirm = false }) { Text("Use dimensions for preview") }
+            },
+            dismissButton = { TextButton(onClick = { showPc389ModelConfirm = false }) { Text("Cancel") } },
         )
     }
     if (showPrinterNameDialog) {
@@ -338,6 +361,7 @@ fun DiagnosticScreen(
                         state.identification?.let { ValueLine("Compatibility", "${it.compatibility} · ${it.reason}") }
                         state.identification?.let { ValueLine("Model identity", "${it.modelIdentity}; print validation ${it.printValidation}") }
                         if (showAdvancedDiagnostics) TextButton(onClick = viewModel::confirmSelectedPd221) { Text("Confirm selected device is PD221") }
+                        if (showAdvancedDiagnostics) TextButton(onClick = { showPc389ModelConfirm = true }) { Text("Select PC389 media profile · preview only") }
                         TextButton(onClick = viewModel::forgetPrinters) { Text("Forget saved printer selection") }
                     }
                 }

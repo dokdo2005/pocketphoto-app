@@ -19,7 +19,7 @@
 
 따라서 **프린터 전송 전 고정 pixel size로 리사이즈한다는 증거는 없다**. `pathToOptionBitmap()`의 화면 폭 기반 downsample은 preview/변환 경로이며, 정상 baseline JPEG는 원본 bytes 그대로 OBEX 전송된다.
 
-프린트 preview의 물리 비율은 일반 모델 paper 50×76, image 50×76이고 PC389는 paper 63×94, image 59×88이다. 이 값은 mm로 보이나 코드에는 단위 주석이 없어 추론이다.
+프린트 preview geometry는 모델별 `PrintMediaProfile`로 분리한다. PD221은 50×76 용지/이미지 영역이다. PC389는 원본 APK에서 paper 63×94, image 59×88 분기가 확인되며, LG guide가 용지 63×94mm 및 dye-sublimation media를 확인한다. PC389 geometry 선택은 preview 용도이며 프로토콜 및 인쇄 지원은 미검증이다. 상세 근거와 경계는 [`print-media-profiles.md`](../protocol/spec/print-media-profiles.md)에 기록한다.
 
 ## 모델별 처리
 
